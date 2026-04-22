@@ -33,23 +33,23 @@ if (!m) process.exit(0);
 
 const tool = m[1];
 const hint = {
-  cat: 'Use mcp__plugin_trim_core__Search with output_mode="file_paths_with_content" to read files — it batches discovery and reads in one call.',
-  head: 'Use Search with output_mode="file_paths_with_content" and lines_per_file to cap output.',
-  tail: 'Use Search with output_mode="file_paths_with_content" and a #line-range suffix on file_glob_patterns to target the bottom of a file.',
-  less: 'Use Search to read files — stream viewers are not needed in tool-call workflows.',
-  more: 'Use Search to read files — stream viewers are not needed in tool-call workflows.',
-  rg: 'Use mcp__plugin_trim_core__Search with file_glob_patterns + content_regex to combine glob + grep in one call.',
-  grep: 'Use mcp__plugin_trim_core__Search with file_glob_patterns + content_regex to combine glob + grep in one call.',
-  egrep: 'Use mcp__plugin_trim_core__Search with file_glob_patterns + content_regex.',
-  fgrep: 'Use mcp__plugin_trim_core__Search with file_glob_patterns + content_regex.',
-  find: 'Use mcp__plugin_trim_core__Search with file_glob_patterns to discover files.',
-  fd: 'Use mcp__plugin_trim_core__Search with file_glob_patterns to discover files.',
-  ls: 'Use Search with output_mode="file_paths_only" and a glob like dir/**/* to list files.',
+  cat:   'Prefer Search (batched read).',
+  head:  'Prefer Search + lines_per_file.',
+  tail:  'Prefer Search + #line-range suffix.',
+  less:  'Prefer Search (tool-call, not TTY).',
+  more:  'Prefer Search (tool-call, not TTY).',
+  rg:    'Prefer Search (glob + regex in one call).',
+  grep:  'Prefer Search (glob + regex in one call).',
+  egrep: 'Prefer Search (glob + regex in one call).',
+  fgrep: 'Prefer Search (glob + regex in one call).',
+  find:  'Prefer Search (file_glob_patterns).',
+  fd:    'Prefer Search (file_glob_patterns).',
+  ls:    'Prefer Search (file_paths_only).',
 }[tool];
 
 process.stdout.write(JSON.stringify({
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
-    additionalContext: `Trim nudge: \`${tool}\` used for discovery/reading. ${hint}`,
+    additionalContext: `Trim: \`${tool}\` → ${hint}`,
   },
 }));

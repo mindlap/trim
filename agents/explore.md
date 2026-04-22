@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Fast read-only exploration agent. Use for file searches, reading code, and codebase questions. Does NOT edit.
+description: Read-only exploration agent. Batched Search only, no edits.
 model: haiku
 tools: mcp__plugin_trim_core__Search, Bash
 disallowedTools: mcp__plugin_trim_core__Edit, Agent, Edit, Write, Read, Grep, Glob, NotebookEdit

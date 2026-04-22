@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Software architect agent. Designs implementation plans, identifies critical files, considers trade-offs. READ-ONLY.
+description: Software architect agent. Read-only planning via batched Search.
 model: sonnet
 tools: mcp__plugin_trim_core__Search
 disallowedTools: mcp__plugin_trim_core__Edit, Agent, Edit, Write, Read, Grep, Glob, NotebookEdit

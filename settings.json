@@ -2,7 +2,7 @@
   "agent": "trim:code",
   "statusLine": {
     "type": "command",
-    "command": "echo '⚡ Trim active — Search/Edit batched'"
+    "command": "echo '⚡ Trim · batch Search + Edit'"
   }
 }
 

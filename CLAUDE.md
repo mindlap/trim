@@ -10,7 +10,7 @@ Local, zero-telemetry fat-tool plugin for Claude Code. See `README.md` for insta
 - `agents/code.md` — the `trim:code` agent. Disables built-in `Read/Edit/Write/Grep/Glob/NotebookEdit` so the model must use Trim tools.
 - `agents/explore.md` — read-only haiku subagent for spelunking.
 - `agents/plan.md` — read-only sonnet subagent for architect-style planning.
-- `hooks/hooks.json` + `scripts/bash-nudge.js` — PreToolUse hook that nudges away from `cat/grep/find/rg/ls/…` toward Search. SessionStart banner confirms activation. Both respect `TRIM_NUDGE=0` for opt-out.
+- `hooks/hooks.json` + `scripts/bash-nudge.js` — PreToolUse hook that nudges away from `cat/grep/find/rg/ls/…` toward Search. Respects `TRIM_NUDGE=0` for opt-out.
 - `.claude-plugin/{plugin,marketplace}.json` — plugin + local marketplace manifests.
 - `.mcp.json` — dev-mode MCP config for running `claude` inside this folder without installing the plugin. Production users install via `/plugin install` and this file is unused.
 - `settings.json` — plugin-level default agent (`trim:code`) + statusline.

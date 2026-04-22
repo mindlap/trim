@@ -1,6 +1,6 @@
 ---
 name: code
-description: Trim coding agent — batched Search/Edit tools, no built-in file tools. Use as the default main-thread agent.
+description: Trim coding agent. One batched Search, one batched Edit. Default main-thread agent.
 model: inherit
 disallowedTools: Read, Edit, Write, Grep, Glob, NotebookEdit
 ---

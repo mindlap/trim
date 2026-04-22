@@ -65,7 +65,6 @@ Inside any Claude Code session:
 
 - The Trim MCP server (starts on first tool use; idle otherwise).
 - A **PreToolUse hook on Bash** that injects a one-line nudge when the model runs `cat`, `grep`, `find`, `rg`, `ls`, `head`, `tail`, `less`, `more`, `fd`, or their variants for discovery/reading. It never blocks the command; it only prints `additionalContext`. Silence it per-session with `TRIM_NUDGE=0 claude ...`.
-- A **SessionStart banner** confirming the plugin is loaded.
 
 None of the above runs subprocesses of its own or makes network calls.
 
