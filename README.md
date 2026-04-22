@@ -45,7 +45,7 @@ The 15-prompt stress suite (`bench/suite-large.json`, includes write-heavy work)
 ### 1. Get the source
 
 ```
-git clone https://github.com/abhinavpalash/trim.git ~/code/trim
+git clone https://github.com/mindlap/trim.git ~/code/trim
 ```
 
 (or copy this folder anywhere — the path below just has to point at it)
