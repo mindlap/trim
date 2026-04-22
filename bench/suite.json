@@ -1,0 +1,11 @@
+{
+  "model": "claude-haiku-4-5-20251001",
+  "perRunBudgetUsd": 2,
+  "prompts": [
+    "Rename the function `normalize` (and all of its call sites) to `cleanInput`. Do this across the whole repo. Do not change behavior. Finish in one go.",
+    "The `PHONE_REGEX` in src/constants.js is too permissive (it accepts strings of only whitespace and parens). Tighten it so it requires at least 7 digits, then update the phone test to cover a case of all-parens input that should now fail. Keep existing tests passing.",
+    "Add JSDoc comments to every exported function in src/api.js (submitForm, getProfile, listUsers, deleteUser) describing parameters and return type. No behavior changes.",
+    "Introduce a new shared helper `compact(obj)` in src/util.js that removes keys whose values are empty strings or empty arrays. Use it inside `normalize` so callers get compacted output. Add one test.",
+    "The cache in src/repository.js invalidates per-key on expiry, but has no way to invalidate a single key from outside. Add `invalidateId(id)` that drops just `profile:<id>` from the cache, and wire it up so callers can import it alongside `invalidate`. Add a test that exercises it."
+  ]
+}
