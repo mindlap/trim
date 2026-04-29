@@ -2,8 +2,8 @@
 
 Local, zero-telemetry fat-tool plugin for Claude Code. Replaces built-in `Read`, `Edit`, `Write`, `Grep`, and `Glob` with two batched tools:
 
-- **`Search`** — combined glob + grep + read with `if_modified_since` cache. One call discovers files, reads content, and filters by regex.
-- **`Edit`** — batch search/replace with fuzzy matching, across any number of files, in one call.
+- **`Search`** — combined glob + grep + read with `if_modified_since` cache, `outline` mode for broad code maps, and response-size guards.
+- **`Edit`** — batch search/replace, range replacement, and create/overwrite operations across any number of files in one call.
 
 Token savings come from collapsing tool-call roundtrips: one fat call returns what five narrow calls used to.
 
@@ -29,7 +29,7 @@ The 15-prompt stress suite (`bench/suite-large.json`, includes write-heavy work)
 ## Properties
 
 - **Zero outbound network.** No telemetry, no login, no cloud Recall, no update check. Verify with `grep -rE 'fetch\(|http\.request|net\.connect|posthog' servers/ scripts/ hooks/`.
-- **Zero npm dependencies.** Pure Node built-ins (`node:fs`, `node:path`, `node:child_process`, `node:url`). One ~500-line MCP server file.
+- **Zero npm dependencies.** Pure Node built-ins (`node:fs`, `node:path`, `node:child_process`, `node:url`). One readable MCP server file.
 - **Readable source.** Whole plugin is ~1,100 lines across ~20 files. No bundles, no native binaries.
 - **Self-contained.** Works offline. Your code never leaves the machine.
 

@@ -66,8 +66,54 @@ function compileGlob(glob) {
 const DEFAULT_IGNORES = new Set([
   '.git', 'node_modules', '.venv', 'venv', '__pycache__', '.next', '.turbo',
   'dist', 'build', '.cache', '.pytest_cache', '.mypy_cache', '.tox',
-  'target', '.gradle', '.idea', '.vscode',
+  'target', '.gradle', '.idea', '.vscode', 'coverage', '.pnpm', 'vendor',
+  'bower_components', '.parcel-cache', '.nuxt', 'out', '.terraform',
+  '.svelte-kit', '.expo', '.astro', '.direnv', '.history', '.metals',
+  '.bloop', 'tmp', 'logs',
 ]);
+
+const DEFAULT_SEARCH_CHAR_BUDGET = 120000;
+const LOCKFILES = new Set([
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml',
+  'bun.lockb', 'poetry.lock', 'Pipfile.lock', 'Gemfile.lock', 'Cargo.lock',
+  'composer.lock', 'go.sum',
+]);
+
+function hasGlobMagic(p) {
+  return /[*?{\[]/.test(p);
+}
+
+function splitPatternRange(pattern) {
+  const hash = pattern.indexOf('#');
+  if (hash === -1) return { pathPart: pattern, range: undefined };
+  return { pathPart: pattern.slice(0, hash), range: pattern.slice(hash + 1) };
+}
+
+function isExplicitlyMentioned(rel, patterns) {
+  const base = rel.split('/').pop();
+  return patterns.some(p => {
+    const { pathPart } = splitPatternRange(String(p));
+    if (hasGlobMagic(pathPart)) return pathPart.includes(base);
+    const normalized = pathPart.split(sep).join('/');
+    return normalized === rel || normalized.endsWith('/' + rel) || normalized.endsWith('/' + base);
+  });
+}
+
+function isNoisyRel(rel) {
+  const base = rel.split('/').pop();
+  return LOCKFILES.has(base) || /\.min\.(?:js|css)$/.test(base) || /\.map$/.test(base) || base.startsWith('.pnp.');
+}
+
+function looksBinary(text) {
+  return text.slice(0, 1024).includes('\0');
+}
+
+function looksMinified(text) {
+  const lines = text.split('\n').slice(0, 20);
+  if (lines.length === 0) return false;
+  const avg = lines.reduce((a, l) => a + l.length, 0) / lines.length;
+  return avg > 500;
+}
 
 async function* walk(root, rootAbs) {
   // Yields { abs, rel, mtimeMs } for each file under rootAbs.
@@ -92,7 +138,7 @@ async function resolveGlobs(cwd, patterns) {
   const found = new Map();
   for (const pat of patterns) {
     // Strip #line-range suffix for matching (stored separately).
-    const [pathPart, range] = pat.split('#');
+    const { pathPart, range } = splitPatternRange(String(pat));
     const isAbsolute = pathPart.startsWith('/');
     const spec = isAbsolute ? pathPart : pathPart;
     const { base, tail, regex } = compileGlob(spec);
@@ -103,14 +149,21 @@ async function resolveGlobs(cwd, patterns) {
     const wrStat = statSync(walkRoot);
     if (wrStat.isFile()) {
       // Plain path to a file.
-      found.set(walkRoot, { rel: relative(cwd, walkRoot).split(sep).join('/') || walkRoot, mtimeMs: wrStat.mtimeMs, size: wrStat.size, range });
+      found.set(walkRoot, { rel: relative(cwd, walkRoot).split(sep).join('/') || walkRoot, mtimeMs: wrStat.mtimeMs, size: wrStat.size, range, explicit: true });
       continue;
     }
-    if (tail == null) continue; // base was a dir with no pattern
+    if (tail == null) {
+      // Plain path to a directory means "all files under this directory".
+      for await (const f of walk(walkRoot, walkRoot)) {
+        const rel = relative(cwd, f.abs).split(sep).join('/') || f.abs;
+        if (!found.has(f.abs)) found.set(f.abs, { rel, mtimeMs: f.mtimeMs, size: f.size, range, explicit: false });
+      }
+      continue;
+    }
     for await (const f of walk(walkRoot, walkRoot)) {
       if (regex.test(f.rel)) {
         const rel = relative(cwd, f.abs).split(sep).join('/') || f.abs;
-        if (!found.has(f.abs)) found.set(f.abs, { rel, mtimeMs: f.mtimeMs, size: f.size, range });
+        if (!found.has(f.abs)) found.set(f.abs, { rel, mtimeMs: f.mtimeMs, size: f.size, range, explicit: false });
       }
     }
   }
@@ -122,6 +175,112 @@ function normalizeLine(line, maxLen) {
   if (!maxLen || maxLen === 0) return line;
   if (line.length <= maxLen) return line;
   return line.slice(0, maxLen) + ` [⋯${maxLen + 1}-${line.length}]`;
+}
+
+function lineOffsets(lines) {
+  const offsets = [];
+  let pos = 0;
+  for (const line of lines) {
+    offsets.push(pos);
+    pos += line.length + 1;
+  }
+  return offsets;
+}
+
+function lineIndexForOffset(offsets, offset) {
+  let lo = 0, hi = offsets.length - 1, ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid] <= offset) { ans = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return ans;
+}
+
+function findHitLines(text, lines, from, to, regex, multiline) {
+  const startLine = Math.max(0, from - 1);
+  const endLine = Math.min(lines.length - 1, to - 1);
+  if (endLine < startLine) return [];
+
+  if (!multiline) {
+    const hits = [];
+    for (let i = startLine; i <= endLine; i++) {
+      regex.lastIndex = 0;
+      if (regex.test(lines[i])) hits.push(i);
+    }
+    return hits;
+  }
+
+  const offsets = lineOffsets(lines);
+  const sliceStart = offsets[startLine] ?? 0;
+  const afterEnd = endLine + 1 < offsets.length ? offsets[endLine + 1] : text.length;
+  const slice = text.slice(sliceStart, afterEnd);
+  const hitSet = new Set();
+  regex.lastIndex = 0;
+  let m;
+  while ((m = regex.exec(slice))) {
+    const absStart = sliceStart + m.index;
+    const absEnd = absStart + Math.max(0, m[0].length - 1);
+    const a = lineIndexForOffset(offsets, absStart);
+    const b = lineIndexForOffset(offsets, absEnd);
+    for (let i = a; i <= b; i++) hitSet.add(i);
+    if (m[0].length === 0) regex.lastIndex++;
+  }
+  return [...hitSet].sort((a, b) => a - b);
+}
+
+function buildOutline(rel, text, maxLineLength) {
+  const ext = extname(rel);
+  const lines = text.split('\n');
+  const patterns = ext === '.py'
+    ? [/^\s*(?:from\s+\S+\s+import|import\s+\S+)/, /^\s*(?:async\s+)?def\s+\w+/, /^\s*class\s+\w+/]
+    : [
+        /^import\s+.+/,
+        /^export\s+.+/,
+        /^(?:export\s+)?(?:async\s+)?function\s+\w+/,
+        /^(?:export\s+)?class\s+\w+/,
+        /^(?:export\s+)?(?:const|let|var)\s+\w+\s*=/,
+        /^(?:export\s+)?(?:interface|type)\s+\w+/,
+      ];
+  const picked = [];
+  for (let i = 0; i < lines.length && picked.length < 40; i++) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (!line) continue;
+    if (patterns.some(re => re.test(ext === '.py' ? line : raw))) {
+      picked.push(`${i + 1}:${normalizeLine(line, maxLineLength)}`);
+    }
+  }
+  if (picked.length) return picked.join('\n');
+  const first = lines.findIndex(l => l.trim());
+  return first >= 0 ? `${first + 1}:${normalizeLine(lines[first].trim(), maxLineLength)}` : '(empty)';
+}
+
+function makeOutputBudgeter(out, budget) {
+  let used = out.join('\n\n').length;
+  let stopped = false;
+  return {
+    push(block) {
+      if (stopped) return false;
+      if (!Number.isFinite(budget) || budget <= 0) {
+        out.push(block);
+        return true;
+      }
+      const sepLen = out.length ? 2 : 0;
+      if (used + sepLen + block.length <= budget) {
+        out.push(block);
+        used += sepLen + block.length;
+        return true;
+      }
+      const hint = '\n… [Search output budget reached. Narrow file_glob_patterns, add content_regex, use output_mode:"outline", or raise response_char_budget.]';
+      const remaining = budget - used - sepLen - hint.length;
+      if (remaining > 200) out.push(block.slice(0, remaining) + hint);
+      else out.push('Search output budget reached. Narrow file_glob_patterns, add content_regex, use output_mode:"outline", or raise response_char_budget.');
+      stopped = true;
+      return false;
+    },
+    get stopped() { return stopped; },
+  };
 }
 
 async function searchTool(args, cwd) {
@@ -140,6 +299,7 @@ async function searchTool(args, cwd) {
     type,
     path: searchPath,
     if_modified_since,
+    response_char_budget = DEFAULT_SEARCH_CHAR_BUDGET,
   } = args;
 
   if (!Array.isArray(file_glob_patterns) || file_glob_patterns.length === 0) {
@@ -148,51 +308,71 @@ async function searchTool(args, cwd) {
   const effCwd = searchPath ? resolve(cwd, searchPath) : cwd;
   const sinceMs = if_modified_since ? Date.parse(if_modified_since) : null;
 
-  // Narrow by type (extension): if set, require file to match.
-  const typeFilter = type ? new RegExp('\\.' + type + '$') : null;
-
   const files = await resolveGlobs(effCwd, file_glob_patterns);
   let entries = [...files.entries()].map(([abs, meta]) => ({ abs, ...meta }));
-  if (typeFilter) entries = entries.filter(e => typeFilter.test(e.rel));
+  if (type) {
+    const ext = type.startsWith('.') ? type : `.${type}`;
+    entries = entries.filter(e => extname(e.rel) === ext);
+  }
+  entries = entries.filter(e => e.explicit || !isNoisyRel(e.rel) || isExplicitlyMentioned(e.rel, file_glob_patterns));
   entries.sort((a, b) => a.rel.localeCompare(b.rel));
-  if (file_limit) entries = entries.slice(0, file_limit);
 
   const regex = content_regex
     ? new RegExp(content_regex, (ignore_case ? 'i' : '') + (multiline ? 's' : '') + 'g')
     : null;
+  if (file_limit && !regex) entries = entries.slice(0, file_limit);
 
   const now = new Date().toISOString();
   const out = [];
   out.push(`Results as of ${now}. Pass this value as if_modified_since on next search to skip unchanged files.`);
+  const budget = makeOutputBudgeter(out, response_char_budget === 0 ? Infinity : response_char_budget);
 
   if (output_mode === 'file_paths_only') {
-    for (const e of entries) out.push(e.rel);
+    for (const e of entries) {
+      if (!budget.push(e.rel)) break;
+    }
     return out.join('\n');
   }
 
   if (output_mode === 'file_paths_with_match_count') {
     for (const e of entries) {
-      if (!regex) { out.push(`${e.rel}\t(no content_regex)`); continue; }
+      if (!regex) {
+        if (!budget.push(`${e.rel}\t(no content_regex)`)) break;
+        continue;
+      }
       try {
         const txt = await readFile(e.abs, 'utf8');
+        if (looksBinary(txt) || (!e.explicit && looksMinified(txt))) continue;
         const matches = txt.match(regex);
-        out.push(`${e.rel}\t${matches ? matches.length : 0} matches`);
-      } catch { out.push(`${e.rel}\t(read error)`); }
+        if (!budget.push(`${e.rel}\t${matches ? matches.length : 0} matches`)) break;
+      } catch {
+        if (!budget.push(`${e.rel}\t(read error)`)) break;
+      }
     }
     return out.join('\n');
   }
 
-  // file_paths_with_content
+  // file_paths_with_content / outline
   const perFileLimit = lines_per_file === 0 ? Infinity : (lines_per_file ?? 500);
+  let unchanged = 0;
+  let skipped = 0;
+  let emitted = 0;
   for (const e of entries) {
     // Cache short-circuit.
     if (sinceMs && e.mtimeMs <= sinceMs) {
-      out.push(`${e.rel}\n${formatSize(e.size)}\n${new Date(e.mtimeMs).toISOString()}\n---\n(unchanged)`);
+      unchanged++;
       continue;
     }
     let text;
     try { text = await readFile(e.abs, 'utf8'); }
-    catch (err) { out.push(`${e.rel}\n(read error: ${err.message})`); continue; }
+    catch (err) {
+      if (!budget.push(`${e.rel}\n(read error: ${err.message})`)) break;
+      continue;
+    }
+    if (looksBinary(text) || (!e.explicit && looksMinified(text))) {
+      skipped++;
+      continue;
+    }
     const lines = text.split('\n');
     const mtimeIso = new Date(e.mtimeMs).toISOString();
     const header = `${e.rel}\n${formatSize(e.size)}\n${mtimeIso}\n---`;
@@ -204,21 +384,24 @@ async function searchTool(args, cwd) {
       if (m) { from = +m[1]; to = m[2] ? +m[2] : lines.length; }
     }
 
+    if (output_mode === 'outline' && !regex) {
+      if (!budget.push(`${header}\n${buildOutline(e.rel, text, max_line_length)}`)) break;
+      emitted++;
+      continue;
+    }
+
     if (!regex) {
       // Read mode. Emit lines [from, to] capped by perFileLimit.
       const slice = lines.slice(from - 1, to);
       const capped = slice.slice(0, perFileLimit);
       const body = capped.map(l => normalizeLine(l, max_line_length)).join('\n');
-      out.push(`${header}\n${body}${slice.length > capped.length ? `\n… [${slice.length - capped.length} more lines]` : ''}`);
+      if (!budget.push(`${header}\n${body}${slice.length > capped.length ? `\n… [${slice.length - capped.length} more lines]` : ''}`)) break;
+      emitted++;
       continue;
     }
 
     // Grep mode. Find matching line indices then emit with lines_before/after.
-    const hits = [];
-    for (let i = from - 1; i < Math.min(to, lines.length); i++) {
-      regex.lastIndex = 0;
-      if (regex.test(lines[i])) hits.push(i);
-    }
+    const hits = findHitLines(text, lines, from, to, regex, multiline);
     if (hits.length === 0) continue;
     const show = new Set();
     for (const h of hits) {
@@ -226,8 +409,12 @@ async function searchTool(args, cwd) {
     }
     const shown = [...show].sort((a, b) => a - b).slice(0, perFileLimit);
     const body = shown.map(i => `${i + 1}:${normalizeLine(lines[i], max_line_length)}`).join('\n');
-    out.push(`${header}\n${body}${hits.length > shown.length ? `\n… [${hits.length - shown.length} more matches]` : ''}`);
+    if (!budget.push(`${header}\n${body}${hits.length > shown.length ? `\n… [${hits.length - shown.length} more matches]` : ''}`)) break;
+    emitted++;
+    if (file_limit && emitted >= file_limit) break;
   }
+  if (unchanged) out.push(`${unchanged} files unchanged since ${if_modified_since}.`);
+  if (skipped) out.push(`${skipped} noisy/binary/minified files skipped. Use exact paths to read them.`);
   return out.join('\n\n');
 }
 
@@ -280,6 +467,51 @@ function findFuzzy(haystack, needle) {
   return null;
 }
 
+function lineRangeToOffsets(content, range) {
+  const m = range?.match(/^(\d+)(?:-(\d+))?$/);
+  if (!m) return null;
+  const from = Math.max(1, +m[1]);
+  const to = m[2] ? Math.max(from, +m[2]) : Infinity;
+  const lines = content.split('\n');
+  if (from > lines.length) return null;
+  const offsets = lineOffsets(lines);
+  const start = offsets[from - 1];
+  const end = Number.isFinite(to) && to < lines.length ? offsets[to] : content.length;
+  return { start, end };
+}
+
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const prev = Array.from({ length: n + 1 }, (_, i) => i);
+  const curr = new Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev.splice(0, prev.length, ...curr);
+  }
+  return prev[n];
+}
+
+function nearestLines(content, needle) {
+  const target = normalizeTypography(String(needle))
+    .split('\n')
+    .map(s => s.trim())
+    .find(Boolean);
+  if (!target) return [];
+  const targetShort = target.slice(0, 160);
+  const scored = content.split('\n').map((line, i) => {
+    const sample = normalizeTypography(line.trim()).slice(0, 160);
+    const dist = levenshtein(sample, targetShort);
+    return { line: i + 1, text: line.trim(), dist };
+  }).filter(x => x.text);
+  return scored.sort((a, b) => a.dist - b.dist).slice(0, 3);
+}
+
 async function editTool(args, cwd) {
   const edits = args.edits;
   if (!Array.isArray(edits) || edits.length === 0) throw new Error('edits must be a non-empty array');
@@ -297,6 +529,7 @@ async function editTool(args, cwd) {
   for (const [abs, fileEdits] of byFile) {
     let content = '';
     let isNew = false;
+    let changed = false;
     try { content = await readFile(abs, 'utf8'); }
     catch (err) {
       if (err.code !== 'ENOENT') { results.push(`${abs} (read error: ${err.message})`); continue; }
@@ -306,13 +539,35 @@ async function editTool(args, cwd) {
     for (const ed of fileEdits) {
       const { old_string, new_string, overwrite } = ed;
       if (old_string === undefined || old_string === null) {
+        if (ed.range && !isNew && !overwrite) {
+          const offsets = lineRangeToOffsets(content, ed.range);
+          if (!offsets) {
+            results.push(`${ed.file_path}: invalid line range — no change`);
+            continue;
+          }
+          const next = content.slice(0, offsets.start) + String(new_string ?? '') + content.slice(offsets.end);
+          if (next === content) {
+            results.push(`${ed.file_path}: range replacement identical — no change`);
+            continue;
+          }
+          content = next;
+          changed = true;
+          results.push(`${ed.file_path} (range replaced)`);
+          continue;
+        }
         // Create or overwrite.
         if (!isNew && !overwrite) {
           results.push(`${ed.file_path}: file exists and overwrite not set — skipped`);
           continue;
         }
-        content = String(new_string ?? '');
+        const next = String(new_string ?? '');
+        if (next === content && !isNew) {
+          results.push(`${ed.file_path}: content identical — no change`);
+          continue;
+        }
+        content = next;
         isNew = false;
+        changed = true;
         results.push(`${ed.file_path} (${overwrite ? 'overwritten' : 'created'}, ${content.split('\n').length} lines)`);
         continue;
       }
@@ -334,14 +589,25 @@ async function editTool(args, cwd) {
       const slice = content.slice(searchStart, searchEnd);
       const found = findFuzzy(slice, String(old_string));
       if (!found) {
-        results.push(`${ed.file_path}: old_string not found — no change`);
+        const near = nearestLines(slice, old_string)
+          .map(x => `${x.line}: ${normalizeLine(x.text, 160)}`)
+          .join('\n');
+        results.push(`${ed.file_path}: old_string not found — no change${near ? `\nnearest lines:\n${near}` : ''}`);
         continue;
       }
       const absIdx = searchStart + found.idx;
-      content = content.slice(0, absIdx) + String(new_string ?? '') + content.slice(absIdx + found.len);
+      const replacement = String(new_string ?? '');
+      const next = content.slice(0, absIdx) + replacement + content.slice(absIdx + found.len);
+      if (next === content) {
+        results.push(`${ed.file_path}: replacement identical — no change`);
+        continue;
+      }
+      content = next;
+      changed = true;
       results.push(`${ed.file_path} (1 edit applied)`);
     }
 
+    if (!changed) continue;
     try {
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, content, 'utf8');
@@ -356,20 +622,21 @@ async function editTool(args, cwd) {
 const SEARCH_SCHEMA = {
   type: 'object',
   properties: {
-    file_glob_patterns: { type: 'array', items: { type: 'string' }, description: 'Array of exact file paths and/or glob patterns relative to cwd (or absolute). Multiple patterns combine with OR. Include all likely candidate paths in one call instead of separate calls per directory or extension. Entries may include #line-range suffix for targeted reads: "src/foo.ts#16" (from line 16) or "src/foo.ts#16-27" (lines 16–27).' },
-    content_regex: { type: 'string', description: 'Regex pattern to search inside files. Prefer one combined regex with | (e.g. "foo|bar|baz") instead of separate calls.' },
-    output_mode: { type: 'string', enum: ['file_paths_with_content', 'file_paths_only', 'file_paths_with_match_count'], description: 'Result shape. Default to file_paths_with_content whenever contents may be needed — it avoids a roundtrip.' },
+    file_glob_patterns: { type: 'array', items: { type: 'string' }, description: 'Paths/globs; supports #line-range suffix.' },
+    content_regex: { type: 'string', description: 'Regex to match file contents.' },
+    output_mode: { type: 'string', enum: ['file_paths_with_content', 'file_paths_only', 'file_paths_with_match_count', 'outline'], description: 'Result shape.' },
     file_limit: { type: 'integer', minimum: 1, description: 'Limit to first N matching files.' },
-    lines_per_file: { type: 'integer', minimum: 0, description: 'Max matching lines per file. Omitted = 500. 0 = unlimited.' },
+    lines_per_file: { type: 'integer', minimum: 0, description: 'Max lines per file; 0 = unlimited.' },
     lines_before: { type: 'integer', minimum: 0 },
     lines_after: { type: 'integer', minimum: 0 },
-    max_line_length: { type: 'integer', minimum: 0, description: 'Omitted = 1000. 0 = unlimited.' },
+    max_line_length: { type: 'integer', minimum: 0, description: 'Max chars per line; 0 = unlimited.' },
     multiline: { type: 'boolean' },
     ignore_case: { type: 'boolean' },
     summary: { type: 'boolean', description: 'Reserved; currently ignored.' },
     type: { type: 'string', description: 'File extension filter, e.g. "ts", "py".' },
     path: { type: 'string', description: 'Search directory. Defaults to cwd.' },
-    if_modified_since: { type: 'string', description: 'ISO timestamp from a previous search. Files unchanged since return (unchanged) with metadata only — no content re-sent. Saves tokens on repeat reads.' },
+    if_modified_since: { type: 'string', description: 'ISO timestamp; unchanged files are summarized.' },
+    response_char_budget: { type: 'integer', minimum: 0, description: 'Max output chars; 0 = unlimited.' },
   },
   required: ['file_glob_patterns'],
 };
@@ -382,10 +649,10 @@ const EDIT_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          file_path: { type: 'string', description: 'Path to the file. Prefer relative paths. Append #line-range (e.g. "src/foo.ts#100-200") to scope match.' },
-          old_string: { type: 'string', description: 'Text to find (fuzzy match). Omit to create a new file.' },
-          new_string: { type: 'string', description: 'Replacement text (or full content for new files).' },
-          overwrite: { type: 'boolean', description: 'When true with old_string omitted, replace entire file content.' },
+          file_path: { type: 'string', description: 'Path; append #line-range to scope or replace lines.' },
+          old_string: { type: 'string', description: 'Text to replace; omit to create or range-replace.' },
+          new_string: { type: 'string', description: 'Replacement text.' },
+          overwrite: { type: 'boolean', description: 'Allow full-file overwrite/create on existing file.' },
         },
         required: ['file_path', 'new_string'],
       },
@@ -397,22 +664,12 @@ const EDIT_SCHEMA = {
 const TOOLS = [
   {
     name: 'Search',
-    description:
-      'Combined file discovery, grep, and file-reading tool. ONE combined call with many patterns beats a sequence of narrow calls.\n\n' +
-      'Defaults:\n' +
-      '- Use output_mode "file_paths_with_content" whenever file contents might be needed — it discovers and reads in one step.\n' +
-      '- Combine file_glob_patterns with content_regex or type in the same call to narrow by scope and content simultaneously.\n' +
-      '- Batch alternatives: multiple globs in file_glob_patterns, or regex alternation with | in content_regex.\n' +
-      '- Run independent searches in parallel within a single response — do not chain them serially.\n\n' +
-      'Split into multiple calls ONLY when (a) the second call depends on filenames discovered by the first, or (b) several unrelated searches should run in parallel.\n\n' +
-      'Pass back "Results as of <ts>" as if_modified_since on re-reads to skip unchanged files — unchanged entries return metadata only, no re-sent content.',
+    description: 'Batch glob, grep, read, and outline files. Prefer precise paths; use outline for broad maps.',
     inputSchema: SEARCH_SCHEMA,
   },
   {
     name: 'Edit',
-    description:
-      'Search/replace edit files with fuzzy matching, or create new files (omit old_string). The edits[] array is the batching surface — put EVERY change you are making in one call, whether ten edits to one file or one edit each to ten files. One call with ten edits beats ten calls with one edit each.\n\n' +
-      'Prefer the smallest edit that satisfies the request — targeted old_string/new_string beats regenerating a whole file. Smart quotes, em-dashes, and ellipsis are normalized during matching. For structural tokens (});, }, )) include 2-3 lines of surrounding context to disambiguate, or add a #line-range suffix on file_path.',
+    description: 'Batch fuzzy replacements, range replacements, creates, and overwrites across files.',
     inputSchema: EDIT_SCHEMA,
   },
 ];

@@ -12,6 +12,7 @@
     "make-target": "node scripts/make-target.js",
     "bench": "node bench/run.js",
     "bench:merge": "node bench/merge-reports.js",
-    "bench:analyze": "node bench/analyze.js"
+    "bench:analyze": "node bench/analyze.js",
+    "test": "node --test tests/*.js"
   }
 }
