@@ -159,10 +159,7 @@ To use your own target: edit or add files under `bench/fixtures/<suite>/` (each 
   plugin.json           # plugin metadata
 .mcp.json               # dev-mode MCP config (plugin users don't hit this)
 settings.json           # sets trim:code as the default agent inside this folder + statusline
-agents/
-  code.md               # main-thread agent; disallows built-in Read/Edit/Write/Grep/Glob
-  explore.md            # read-only haiku agent for spelunking
-  plan.md               # read-only sonnet agent for architect-style planning
+agents/code.md          # main-thread agent; disallows built-in Read/Edit/Write/Grep/Glob
 hooks/hooks.json        # PreToolUse on Bash, SessionStart banner
 scripts/
   bash-nudge.js         # nudges away from cat/grep/find/rg/ls discovery (TRIM_NUDGE=0 to silence)
