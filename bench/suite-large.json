@@ -1,0 +1,21 @@
+{
+  "model": "claude-haiku-4-5-20251001",
+  "perRunBudgetUsd": 2,
+  "prompts": [
+    "List every file in this repo that calls `fetchJson`, showing the exact first argument each call passes. Give a compact bulleted report.",
+    "Which functions exported from `src/util/dates.js` are not imported anywhere else in this repo? List them.",
+    "Trace the call chain from an incoming HTTP request through middleware to the rate limiter. Name each file and function along the way in order.",
+    "Summarize what happens when a `GET /api/users/:id` request hits this service. Name every file involved and in what order.",
+    "Give me the dependency graph between `src/auth/`, `src/api/`, and `src/cache/`. Which subsystem imports from which? Show it as a short table.",
+    "Rename the function `getProfile` to `fetchProfile` everywhere in the repo (definition and all call sites). Keep behavior identical.",
+    "Change `DEFAULT_CACHE_TTL_MS` in src/config.js from 60000 to 300000. No other changes.",
+    "Tighten `PHONE_REGEX` in `src/util/validators.js` so it requires at least 7 digits (not just 7 characters from the allowed set). Add a test case in tests/util.test.js for an all-parens input that should now fail.",
+    "Replace every direct `new Error(...)` throw inside `src/api/` and `src/auth/` with an appropriate `ApiError`, `AuthError`, `NotFoundError`, or `RateLimitError` subclass. Preserve the error messages. Don't touch `src/api/errors.js` itself \u2014 those definitions stay.",
+    "Extract the `hasPermission` check out of each handler in `src/api/handlers.js` into a small decorator `requirePermission(perm, fn)` that lives in `src/auth/permissions.js` and wraps a handler, throwing an ApiError('FORBIDDEN', ...) when the check fails. Update the two existing handlers that used `hasPermission` to use it.",
+    "The `TTLCache` in `src/cache/ttl.js` has a single `onExpire` callback; switch the API so callers subscribe via `cache.onExpire(fn)` and multiple listeners can register. Fire all of them on expiry. Update the single caller in `src/cache/repository.js` to use the new API (keep current behavior \u2014 no-op listener is fine).",
+    "There's a bug in `src/auth/tokens.js`: `parseToken('')` returns a truthy object instead of null. Find and fix it, and add a test in tests/auth.test.js that would have caught this.",
+    "There's a race condition in `src/cache/repository.js`'s `getProfile` \u2014 two concurrent calls for the same id both trigger a fetch. Fix it by caching the in-flight promise so only one fetch runs per id concurrently. Add a test in tests/cache.test.js that exercises it.",
+    "Add a `/healthz` route that returns `{ok: true}` via a new handler in `src/api/handlers.js` called `healthz`. Wire it into `routes.js` for GET.",
+    "Implement the LRUCache in `src/cache/lru.js` with `get(key)`, `set(key, value)`, and `max`-bounded eviction using access-order. Add one test in tests/cache.test.js that exercises the eviction."
+  ]
+}

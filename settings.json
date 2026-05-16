@@ -1,0 +1,8 @@
+{
+  "agent": "trim:code",
+  "statusLine": {
+    "type": "command",
+    "command": "echo '⚡ Trim · batch Search + Edit'"
+  }
+}
+

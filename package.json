@@ -1,0 +1,18 @@
+{
+  "name": "trim-plugin",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Local, zero-telemetry fat-tool plugin for Claude Code.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "make-target": "node scripts/make-target.js",
+    "bench": "node bench/run.js",
+    "bench:merge": "node bench/merge-reports.js",
+    "bench:analyze": "node bench/analyze.js",
+    "test": "node --test tests/*.js"
+  }
+}

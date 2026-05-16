@@ -1,0 +1,23 @@
+# Benchmark artifacts — regenerated per run
+bench/traces/
+bench/report.json
+
+# Generated benchmark target repos (users point --target here)
+/tmp/trim-target*
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Claude Code local overrides (per-user, don't share)
+.claude/settings.local.json

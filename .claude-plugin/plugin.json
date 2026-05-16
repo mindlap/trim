@@ -1,0 +1,10 @@
+{
+  "name": "trim",
+  "description": "Trim — local, zero-telemetry Claude Code tools. Fat Search (glob+grep+read+cache) and batch Edit replace built-in file tools to collapse tool-call roundtrips.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Abhinav Palash",
+    "email": "abhinav.palash@think41.com"
+  },
+  "license": "MIT"
+}
