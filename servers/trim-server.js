@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Trim MCP server: zero-dep, stdio JSON-RPC 2.0, two fat tools (Search, Edit).
-// Mechanism mirrors WozCode's Search/Edit contract so agent prompt-space transfers.
 // NO telemetry. NO network. Read stdin, write stdout, log errors to stderr.
 
 import { readFile, writeFile, stat, readdir, mkdir } from 'node:fs/promises';

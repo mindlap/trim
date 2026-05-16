@@ -68,7 +68,6 @@ async function assertGitRepo(target) {
 }
 
 // ── Variant definitions ────────────────────────────────────────────
-const WOZCODE_TOOLS = ['mcp__plugin_woz_code__Search', 'mcp__plugin_woz_code__Edit', 'mcp__plugin_woz_code__Sql', 'mcp__plugin_woz_code__Recall', 'mcp__plugin_woz_code__Bash'];
 const TRIM_TOOLS = ['mcp__plugin_trim_core__Search', 'mcp__plugin_trim_core__Edit'];
 const BUILTIN_FILE_TOOLS = ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'NotebookEdit'];
 
@@ -81,20 +80,14 @@ function claudeArgsFor(variant, prompt, cfg) {
   ];
   if (cfg.model) base.push('--model', cfg.model);
   if (variant === 'baseline') {
-    // Force built-in tools only — block every plugin MCP we know about.
-    const disallow = [...WOZCODE_TOOLS, ...TRIM_TOOLS].join(',');
-    base.push('--disallowedTools', disallow);
+    // Force built-in tools only — block Trim MCP tools.
+    base.push('--disallowedTools', TRIM_TOOLS.join(','));
   } else if (variant === 'trim') {
-    // Session-only load of Trim plugin; user's other plugins stay installed but we block their tools.
+    // Session-only load of Trim plugin.
     base.push('--plugin-dir', ROOT);
     base.push('--agent', 'trim:code');
     base.push('--allowedTools', [...TRIM_TOOLS, 'Bash'].join(','));
-    base.push('--disallowedTools', [...BUILTIN_FILE_TOOLS, ...WOZCODE_TOOLS].join(','));
-  } else if (variant === 'wozcode') {
-    // Reference comparison. Requires WozCode plugin already installed in user config.
-    base.push('--agent', 'woz:code');
-    base.push('--allowedTools', [...WOZCODE_TOOLS, 'Bash'].join(','));
-    base.push('--disallowedTools', [...BUILTIN_FILE_TOOLS, ...TRIM_TOOLS].join(','));
+    base.push('--disallowedTools', BUILTIN_FILE_TOOLS.join(','));
   } else {
     throw new Error(`unknown variant: ${variant}`);
   }

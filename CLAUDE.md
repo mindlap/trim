@@ -27,10 +27,6 @@ Local, zero-telemetry fat-tool plugin for Claude Code. See `README.md` for insta
 
 Live reports land in `bench/report.json` and `bench/traces/` — both gitignored.
 
-## Known limitations and roadmap
-
-See `OPTIMIZATION_AUDIT.md` for the internal roadmap and known limitations. Items there are **not yet shipped** — the audit is intentionally candid about what could still improve.
-
 ## Development flow
 
 1. Edit MCP server (`servers/trim-server.js`) or agent prompts (`agents/*.md`).

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Merge per-variant reports in bench/traces/* into a single three-way report.json.
+// Merge per-variant reports in bench/traces/* into a single report.json.
 // Picks the most recent trace per variant.
 
 import { readFile, writeFile, readdir, stat } from 'node:fs/promises';
@@ -28,7 +28,7 @@ for (const d of dirs) {
   } catch { /* skip */ }
 }
 
-const variants = ['baseline', 'wozcode', 'trim'].filter(v => latestByVariant[v]);
+const variants = ['baseline', 'trim'].filter(v => latestByVariant[v]);
 if (!variants.length) { console.error('no reports found'); process.exit(1); }
 
 // Build merged.
@@ -76,20 +76,6 @@ if (merged.totals.baseline) {
       duration_ms: b.duration_ms - t.duration_ms,
     };
   }
-}
-
-// Deltas vs wozcode (if present) — shows direct head-to-head.
-if (merged.totals.wozcode && merged.totals.trim) {
-  const w = merged.totals.wozcode;
-  const t = merged.totals.trim;
-  t.delta_vs_wozcode = {
-    cost_usd: +(w.cost_usd - t.cost_usd).toFixed(4),
-    cost_pct: +(((w.cost_usd - t.cost_usd) / w.cost_usd) * 100).toFixed(1),
-    turns: w.num_turns - t.num_turns,
-    turns_pct: +(((w.num_turns - t.num_turns) / w.num_turns) * 100).toFixed(1),
-    tokens: w.total_billable - t.total_billable,
-    tokens_pct: +(((w.total_billable - t.total_billable) / w.total_billable) * 100).toFixed(1),
-  };
 }
 
 await writeFile(OUT, JSON.stringify(merged, null, 2));

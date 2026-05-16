@@ -9,22 +9,16 @@ Token savings come from collapsing tool-call roundtrips: one fat call returns wh
 
 ## Benchmarked savings
 
-Full 5-prompt refactor suite (rename, regex tightening, JSDoc, shared helper, cache API) on `claude-haiku-4-5-20251001`, three-way head-to-head (numbers as of April 2026):
+On the 5-prompt refactor suite in `bench/suite.json` (rename, regex tightening, JSDoc, shared helper, cache API), run on `claude-haiku-4-5-20251001` (numbers as of April 2026):
 
-|                  | Baseline (built-ins) | WozCode    | **Trim**     |
-| :--------------- | :------------------- | :--------- | :----------- |
-| Cost             | $0.2400              | $0.2960    | **$0.1260**  |
-| Turns            | 46                   | 44         | **18**       |
-| Billable tokens  | 1,277,660            | 1,665,110  | **496,224**  |
-| Wall-clock       | 335 s                | 426 s      | **213 s**    |
-| Correctness      | 5/5                  | 5/5        | 5/5          |
+- **−47.5% cost** vs built-in `Read`/`Edit`/`Grep`/`Glob` ($0.126 vs $0.240)
+- **−60.9% turns** (18 vs 46)
+- **−61.2% billable tokens** (496K vs 1.28M)
+- 5/5 prompts succeed on both variants
 
-Deltas:
+The 15-prompt stress suite (`bench/suite-large.json`, includes write-heavy work) shows smaller but consistent wins: **−39.5% cost** vs built-ins.
 
-- **Trim vs built-ins:** −47.5% cost · −60.9% turns · −61.2% tokens
-- **Trim vs WozCode:**  −57.4% cost · −59.1% turns · −70.2% tokens (2.35× cheaper)
-
-The 15-prompt stress suite (`bench/suite-large.json`, includes write-heavy work) shows smaller but consistent wins: −39.5% cost vs built-ins, −28.5% vs WozCode. See `OPTIMIZATION_AUDIT.md` for where Trim is strongest and weakest.
+Reproduce with `npm run make-target` + `npm run bench` — see [Reproduce the benchmark](#reproduce-the-benchmark).
 
 ## Properties
 
@@ -38,7 +32,7 @@ The 15-prompt stress suite (`bench/suite-large.json`, includes write-heavy work)
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) ≥ 2.1
 - Node.js ≥ 20 (the MCP server uses only Node built-ins, no deps)
 - Git (required for the benchmark harness)
-- An Anthropic API key with non-zero balance if you want to reproduce the benchmark — the harness calls the paid Claude API via `claude -p`. The full 5-prompt three-variant sweep costs roughly **$0.60** on haiku; the 15-prompt sweep runs closer to **$3**. The harness accepts `--per-run-budget` and `--budget` caps.
+- An Anthropic API key with non-zero balance if you want to reproduce the benchmark — the harness calls the paid Claude API via `claude -p`. The full 5-prompt two-variant sweep costs roughly **$0.40** on haiku; the 15-prompt sweep runs closer to **$2**. The harness accepts `--per-run-budget` and `--budget` caps.
 
 ## Install
 
@@ -131,15 +125,15 @@ npm run make-target -- --suite large --dest /tmp/trim-target-large
 ### 2. Run the sweep
 
 ```
-# Small target (7 files, 5 prompts, ~3 min, ~$0.60 on haiku for all three variants)
+# Small target (7 files, 5 prompts, ~3 min on haiku)
 npm run bench -- \
   --target /tmp/trim-target \
   --config bench/suite.json \
-  --variants baseline,trim,wozcode \
+  --variants baseline,trim \
   --per-run-budget 1 \
   --budget 10
 
-# Merge the per-variant traces into a single three-way report
+# Merge the per-variant traces into a single report
 npm run bench:merge
 
 # Generate the per-prompt table
@@ -150,14 +144,12 @@ Flags (for `bench/run.js`):
 
 - `--target <path>` — git repo to run the prompts against; must be clean (benchmark does `git reset --hard` between runs)
 - `--config <json>` — prompt suite; see `bench/suite.json` for the format
-- `--variants` — comma-separated subset of `baseline,trim,wozcode`
+- `--variants` — comma-separated subset of `baseline,trim`
 - `--model` — defaults to `claude-haiku-4-5-20251001` for cost
 - `--per-run-budget <usd>` — caps each individual `claude -p` invocation
 - `--budget <usd>` — aborts the whole sweep if cumulative spend exceeds this
 
 To use your own target: edit or add files under `bench/fixtures/<suite>/` (each fixture tree is a normal source directory), add matching prompts to `bench/suite.json`, regenerate with `make-target`, re-run.
-
-The `wozcode` variant expects the WozCode plugin to already be installed in your user config — omit it from `--variants` if you don't have it.
 
 ## Layout
 
@@ -179,15 +171,15 @@ servers/trim-server.js  # the MCP server: Search + Edit, ~500 lines, no deps
 bench/
   run.js                # benchmark harness
   analyze.js            # per-prompt report generator
-  merge-reports.js      # combines per-variant runs into a three-way report
+  merge-reports.js      # combines latest per-variant runs into one report
   suite.json            # 5-prompt suite
   suite-large.json      # 15-prompt stress suite
   fixtures/
     small/              # source tree that satisfies suite.json prompts
     large/              # source tree that satisfies suite-large.json prompts
   log.jsonl             # historical experiment notes
-CLAUDE.md               # contributor orientation
-OPTIMIZATION_AUDIT.md   # internal roadmap + known limitations (not a user doc)
+CLAUDE.md               # contributor orientation (architecture notes)
+CONTRIBUTING.md         # contributor guide for outside contributors
 ```
 
 ## Security / privacy model
@@ -205,7 +197,13 @@ The benchmark harness (`bench/run.js` and `scripts/make-target.js`) does spawn s
 
 ## Roadmap
 
-`OPTIMIZATION_AUDIT.md` is the living roadmap. It's intentionally candid about known weaknesses (tool-schema bloat, no response-size ceiling, no near-match suggestions on failed edits, sequential `readdir`, haiku-only benchmarks, etc.) and ranks fixes by ROI. PRs welcome.
+Known weaknesses (PRs welcome):
+
+- Tool-schema bloat on cold start
+- No response-size ceiling on `Search` outputs
+- No near-match suggestions when `Edit` `old_string` fails to match
+- Sequential `readdir` in glob expansion
+- Benchmarks have only been run on `claude-haiku-4-5`; Sonnet behavior may differ
 
 ## License
 
