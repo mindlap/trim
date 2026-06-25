@@ -139,7 +139,7 @@ async function resolveGlobs(cwd, patterns) {
     // Strip #line-range suffix for matching (stored separately).
     const { pathPart, range } = splitPatternRange(String(pat));
     const isAbsolute = pathPart.startsWith('/');
-    const spec = isAbsolute ? pathPart : pathPart;
+    const spec = pathPart;
     const { base, tail, regex } = compileGlob(spec);
     const walkRoot = isAbsolute
       ? (base || '/')
@@ -282,7 +282,57 @@ function makeOutputBudgeter(out, budget) {
   };
 }
 
+// Map common mistaken arg shapes onto the canonical flat schema.
+// Only ever fills in fields that are absent, so valid calls are untouched.
+function coerceSearchAliases(o) {
+  if (!o || typeof o !== 'object') return o;
+  const a = { ...o };
+  if (a.file_glob_patterns == null) {
+    const g = a.globs ?? a.glob ?? a.paths ?? a.file_globs;
+    if (g != null) a.file_glob_patterns = Array.isArray(g) ? g : [g];
+  }
+  if (a.content_regex == null) {
+    const r = a.pattern ?? a.regex ?? a.content_pattern;
+    if (r != null) a.content_regex = r;
+  }
+  if (typeof a.flags === 'string') {
+    if (a.flags.includes('i')) a.ignore_case = true;
+    if (a.flags.includes('s') || a.flags.includes('m')) a.multiline = true;
+  }
+  return a;
+}
+
+function normalizeSearchArgs(args) {
+  let a = { ...(args || {}) };
+  // Unwrap a mistaken Grep/Glob-style `queries` wrapper (array or JSON string).
+  if (a.file_glob_patterns == null && a.queries != null) {
+    let q = a.queries;
+    if (typeof q === 'string') { try { q = JSON.parse(q); } catch (_) {} }
+    if (Array.isArray(q) && q.length === 1 && q[0] && typeof q[0] === 'object') {
+      const { queries, ...rest } = a;
+      a = { ...q[0], ...rest };
+    }
+  }
+  a = coerceSearchAliases(a);
+  // JS RegExp rejects inline flags like (?i); lift them to ignore_case/multiline.
+  if (typeof a.content_regex === 'string') {
+    const m = a.content_regex.match(/^\(\?([ims]+)\)/);
+    if (m) {
+      if (m[1].includes('i')) a.ignore_case = true;
+      if (m[1].includes('s') || m[1].includes('m')) a.multiline = true;
+      a.content_regex = a.content_regex.slice(m[0].length);
+    }
+  }
+  // A content search with no globs becomes a whole-tree search (budget guard truncates).
+  if ((!Array.isArray(a.file_glob_patterns) || a.file_glob_patterns.length === 0) &&
+      typeof a.content_regex === 'string' && a.content_regex.length > 0) {
+    a.file_glob_patterns = ['**/*'];
+  }
+  return a;
+}
+
 async function searchTool(args, cwd) {
+  args = normalizeSearchArgs(args);
   const {
     file_glob_patterns,
     content_regex,
@@ -302,7 +352,12 @@ async function searchTool(args, cwd) {
   } = args;
 
   if (!Array.isArray(file_glob_patterns) || file_glob_patterns.length === 0) {
-    throw new Error('file_glob_patterns is required and must be a non-empty array');
+    throw new Error(
+      'file_glob_patterns is required and must be a non-empty array. ' +
+      'Search takes a single flat object — not a Grep/Glob-style `queries` array. ' +
+      'Example: { file_glob_patterns: ["client/**/*.ts"], content_regex: "foo", output_mode: "file_paths_only" }. ' +
+      'Aliases glob/globs/paths and pattern/regex are accepted; issue separate Search calls instead of multiple queries.'
+    );
   }
   const effCwd = searchPath ? resolve(cwd, searchPath) : cwd;
   const sinceMs = if_modified_since ? Date.parse(if_modified_since) : null;
@@ -316,9 +371,18 @@ async function searchTool(args, cwd) {
   entries = entries.filter(e => e.explicit || !isNoisyRel(e.rel) || isExplicitlyMentioned(e.rel, file_glob_patterns));
   entries.sort((a, b) => a.rel.localeCompare(b.rel));
 
-  const regex = content_regex
-    ? new RegExp(content_regex, (ignore_case ? 'i' : '') + (multiline ? 's' : '') + 'g')
-    : null;
+  let regex = null;
+  if (content_regex) {
+    try {
+      regex = new RegExp(content_regex, (ignore_case ? 'i' : '') + (multiline ? 's' : '') + 'g');
+    } catch (e) {
+      throw new Error(
+        `Invalid content_regex ${JSON.stringify(content_regex)}: ${e.message}. ` +
+        'Use ignore_case:true instead of an inline (?i) flag, and single-escape backslashes ' +
+        '(write \\( not \\\\( — JSON over-escaping is a common cause of "Unterminated group").'
+      );
+    }
+  }
   if (file_limit && !regex) entries = entries.slice(0, file_limit);
 
   const now = new Date().toISOString();
@@ -334,6 +398,7 @@ async function searchTool(args, cwd) {
   }
 
   if (output_mode === 'file_paths_with_match_count') {
+    let counted = 0;
     for (const e of entries) {
       if (!regex) {
         if (!budget.push(`${e.rel}\t(no content_regex)`)) break;
@@ -347,6 +412,7 @@ async function searchTool(args, cwd) {
       } catch {
         if (!budget.push(`${e.rel}\t(read error)`)) break;
       }
+      if (file_limit && ++counted >= file_limit) break;
     }
     return out.join('\n');
   }
@@ -512,8 +578,23 @@ function nearestLines(content, needle) {
 }
 
 async function editTool(args, cwd) {
-  const edits = args.edits;
-  if (!Array.isArray(edits) || edits.length === 0) throw new Error('edits must be a non-empty array');
+  let edits = args.edits;
+  // Coerce a Write-style create call (file_path + contents/mode) into a single edit.
+  if ((!Array.isArray(edits) || edits.length === 0) && args.file_path != null &&
+      (args.contents != null || args.content != null || args.new_string != null)) {
+    edits = [{
+      file_path: args.file_path,
+      new_string: args.contents ?? args.content ?? args.new_string,
+      // `create` must NOT overwrite: the create path skips existing files safely.
+      overwrite: args.overwrite === true || args.mode === 'overwrite',
+    }];
+  }
+  if (!Array.isArray(edits) || edits.length === 0) {
+    throw new Error(
+      'edits must be a non-empty array. Edit expects edits:[{file_path, old_string, new_string}]. ' +
+      'To create a file, use a single edit with new_string and no old_string.'
+    );
+  }
   const results = [];
 
   // Group edits per file so in-sequence application works.
