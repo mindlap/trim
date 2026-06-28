@@ -1,0 +1,61 @@
+{
+  "model": "claude-sonnet-4-6",
+  "perRunBudgetUsd": 4,
+  "suite": "webapp",
+  "prompts": [
+    {
+      "id": "be-missing-item-404",
+      "area": "backend",
+      "kind": "bugfix",
+      "prompt": "GET /items/{item_id} currently returns HTTP 200 with a null body when the item id does not exist. It should instead return 404 Not Found with a JSON error body of the form {\"detail\": \"...\"}. Fix the items endpoint so unknown item ids return a proper 404. Existing item lookups must keep returning 200 with the item. Keep the visible tests in backend/tests/ passing.",
+      "oracle_dir": "bench/oracles/webapp/be-missing-item-404",
+      "test_cmd": "cd backend && .venv/bin/python -m pytest tests/test_item_404_oracle.py -q",
+      "regression_cmd": "cd backend && .venv/bin/python -m pytest tests/test_items.py tests/test_users.py -q"
+    },
+    {
+      "id": "be-delete-item",
+      "area": "backend",
+      "kind": "feature",
+      "prompt": "There is no way to delete an item via the API. Add a DELETE /items/{item_id} endpoint. When the item exists it should be removed from the store and the endpoint should return HTTP 204 with no body. When the item does not exist it should return 404 Not Found. Keep the visible tests in backend/tests/ passing.",
+      "oracle_dir": "bench/oracles/webapp/be-delete-item",
+      "test_cmd": "cd backend && .venv/bin/python -m pytest tests/test_delete_item_oracle.py -q",
+      "regression_cmd": "cd backend && .venv/bin/python -m pytest tests/test_items.py tests/test_users.py -q"
+    },
+    {
+      "id": "be-rename-service",
+      "area": "backend",
+      "kind": "refactor",
+      "prompt": "In app/services/items.py the lookup helper is named find_item. Rename it to get_item_or_none everywhere it is defined and called (including the routes layer) so the codebase uses a consistent, more descriptive name. Behavior must be identical: it returns the item dict or None. Do not leave the old name behind anywhere. Keep the visible tests in backend/tests/ passing.",
+      "oracle_dir": "bench/oracles/webapp/be-rename-service",
+      "test_cmd": "cd backend && .venv/bin/python -m pytest tests/test_rename_service_oracle.py -q",
+      "regression_cmd": "cd backend && .venv/bin/python -m pytest tests/test_items.py tests/test_users.py -q"
+    },
+    {
+      "id": "fe-itemlist-count",
+      "area": "frontend",
+      "kind": "bugfix",
+      "prompt": "The Items page shows a summary line above the list that is supposed to tell the user how many of their items are still active (status === \"active\"). Right now it always reports the total number of items instead of just the active ones \u2014 e.g. with 2 active and 2 archived items it says \"4 active items\" when it should say \"2 active items\". Fix the summary in src/components/ItemList.tsx so the count reflects only items whose status is \"active\". Keep the existing visible tests (src/components/*.test.tsx) passing.",
+      "oracle_dir": "bench/oracles/webapp/fe-itemlist-count",
+      "test_cmd": "cd frontend && npx vitest run src/components/ItemList.count.oracle.test.tsx",
+      "regression_cmd": "cd frontend && npx vitest run src/components/ItemRow.test.tsx src/components/ItemList.test.tsx && npx tsc --noEmit"
+    },
+    {
+      "id": "fe-delete-button",
+      "area": "frontend",
+      "kind": "feature",
+      "prompt": "Add a delete affordance to item rows. In src/components/ItemRow.tsx, add an optional onDelete prop of type (id: string) => void and render a \"Delete\" button. When the button is clicked it must call onDelete with the item's id. Wire it through so callers (e.g. ItemList/App) can pass a handler. The project must still typecheck cleanly (tsc --noEmit) and the existing visible tests (src/components/*.test.tsx) must keep passing.",
+      "oracle_dir": "bench/oracles/webapp/fe-delete-button",
+      "test_cmd": "cd frontend && npx vitest run src/components/ItemRow.delete.oracle.test.tsx && npx tsc --noEmit",
+      "regression_cmd": "cd frontend && npx vitest run src/components/ItemRow.test.tsx src/components/ItemList.test.tsx && npx tsc --noEmit"
+    },
+    {
+      "id": "fe-item-done-field",
+      "area": "frontend",
+      "kind": "type-change",
+      "prompt": "Items need to track completion. Add a required `done: boolean` field to the Item type in src/types.ts, populate it in the mock data in src/api/client.ts, and surface it in the UI: in src/components/ItemRow.tsx render a label that reads \"done\" when item.done is true and \"todo\" when it is false. The label element should be findable in tests via data-testid=\"item-done\". The project must typecheck cleanly (tsc --noEmit) and the existing visible tests (src/components/*.test.tsx) must keep passing.",
+      "oracle_dir": "bench/oracles/webapp/fe-item-done-field",
+      "test_cmd": "cd frontend && npx vitest run src/components/ItemRow.done.oracle.test.tsx && npx tsc --noEmit",
+      "regression_cmd": "cd frontend && npx vitest run src/components/ItemRow.test.tsx src/components/ItemList.test.tsx && npx tsc --noEmit"
+    }
+  ]
+}

@@ -13,6 +13,8 @@
     "bench": "node bench/run.js",
     "bench:merge": "node bench/merge-reports.js",
     "bench:analyze": "node bench/analyze.js",
+    "bench:webapp": "bash bench/bench.sh",
+    "bench:report": "node bench/report-md.js",
     "test": "node --test tests/*.js"
   }
 }

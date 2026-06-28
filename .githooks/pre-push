@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Opt-in pre-push smoke for the webapp benchmark harness.
+#
+# Runs ONE backend + ONE frontend task, baseline vs trim, a single trial each,
+# on the cheap Haiku model against a throwaway target. Non-blocking: any failure
+# only warns and the hook still exits 0 so it never wedges a push.
+#
+# Enable with:
+#   git config core.hooksPath .githooks
+#
+# Uses your `claude` subscription via `claude -p` — NO API key required.
+# Skip a single push with:  SKIP_TRIM_SMOKE=1 git push
+set -uo pipefail
+
+if [ "${SKIP_TRIM_SMOKE:-0}" = "1" ]; then
+  echo "[trim pre-push] SKIP_TRIM_SMOKE=1 — skipping smoke."
+  exit 0
+fi
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+TARGET="$(mktemp -d -t trim-webapp-smoke.XXXXXX)"
+
+warn() { echo "[trim pre-push] WARN: $*" >&2; }
+
+cleanup() { rm -rf "$TARGET" 2>/dev/null || true; }
+trap cleanup EXIT
+
+echo "[trim pre-push] smoke: 1 backend + 1 frontend task, baseline,trim, haiku, --trials 1"
+echo "[trim pre-push] target (disposable): $TARGET"
+
+run_smoke() {
+  node "$ROOT/scripts/make-target.js" --suite webapp --dest "$TARGET" --force || return 1
+  ( cd "$TARGET/backend" \
+    && python3 -m venv .venv \
+    && .venv/bin/pip install -q --upgrade pip \
+    && .venv/bin/pip install -q -r requirements.txt ) || return 1
+  ( cd "$TARGET/frontend" && npm install --silent ) || return 1
+  node "$ROOT/bench/run.js" \
+    --target "$TARGET" \
+    --config "$ROOT/bench/suite-webapp-smoke.json" \
+    --variants baseline,trim \
+    --model claude-haiku-4-5-20251001 \
+    --trials 1 || return 1
+}
+
+if run_smoke; then
+  echo "[trim pre-push] smoke OK"
+else
+  warn "smoke did not complete cleanly — push NOT blocked (warn-only)."
+fi
+
+exit 0
