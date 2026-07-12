@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -36,6 +36,32 @@ test('Search unwraps a mistaken queries wrapper and glob alias', async () => {
   });
   assert.ok(r.ok, r.text);
   assert.match(r.text, /a\.tsx/);
+});
+
+test('Search merges a multi-item queries array into one flat query', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-norm-'));
+  await mkdir(join(dir, 'src'));
+  await writeFile(join(dir, 'src', 'a.ts'), 'const shimmer = 1;\n');
+  await writeFile(join(dir, 'lib.ts'), 'const shimmer = 2;\n');
+  const r = await callToolRaw(dir, 'Search', {
+    queries: [
+      { glob: 'src/**/*.ts', output_mode: 'file_paths_only' },
+      { glob: '*.ts' },
+    ],
+  });
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /src\/a\.ts/);
+  assert.match(r.text, /lib\.ts/);
+});
+
+test('Search accepts a top-level query alias for content_regex', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-norm-'));
+  await writeFile(join(dir, 'e.ts'), 'export const glow = true;\n');
+  const r = await callToolRaw(dir, 'Search', {
+    file_glob_patterns: ['**/*.ts'], query: 'glow', mode: 'file_paths_only',
+  });
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /e\.ts/);
 });
 
 test('Search accepts top-level globs/pattern aliases', async () => {
