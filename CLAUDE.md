@@ -15,15 +15,21 @@ Local, zero-telemetry fat-tool plugin for Claude Code. See `README.md` for insta
 
 ## Benchmark harness
 
-- `scripts/make-target.js` — generates a benchmark target repo from `bench/fixtures/{small,large}/` and git-inits it.
+- `scripts/make-target.js` — generates a benchmark target repo from `bench/fixtures/{small,large,webapp}/` and git-inits it. `walkFiles` skips `node_modules/.venv/__pycache__/.pytest_cache/dist` so installed deps never land in the fixture.
 - `bench/fixtures/small/` — source tree that satisfies every prompt in `bench/suite.json` (5 prompts).
 - `bench/fixtures/large/` — source tree that satisfies every prompt in `bench/suite-large.json` (15 prompts).
-- `bench/run.js` — spawns `claude -p` per prompt per variant, captures token usage from the final `result` event.
+- `bench/fixtures/webapp/` — FastAPI + React/TS app (cross-imported, multi-file) for the **webapp** quality+token suite. Don't hand-edit; it is the tree agents see and edit.
+- `bench/run.js` — spawns `claude -p` per prompt per variant per trial, captures token usage from the final `result` event. Suite entries may be bare strings (legacy) or task objects with `.prompt`. Defaults to `--model claude-sonnet-4-6`. `gitReset` keeps `node_modules/.venv/__pycache__/.pytest_cache/dist` across resets so deps survive.
 - `bench/merge-reports.js` — merges latest per-variant runs into one report.
-- `bench/analyze.js` — pretty-prints per-prompt deltas and tool-call patterns.
+- `bench/analyze.js` — pretty-prints per-prompt deltas and tool-call patterns; leads with the resolved-rate column and breaks out `cache_read` vs `cache_creation`.
+- `bench/report-md.js` — writes a deterministic `bench/REPORT.md` (2×2 summary, per-task table, calibration floor, headline rule) from `bench/report.json`.
+- `bench/bench.sh` — single-click webapp runner: make-target → install deps once → sweep → analyze → REPORT.md. Uses the `claude` subscription via `claude -p` (no API key).
+- `.githooks/pre-push` — opt-in fast smoke (1 backend + 1 frontend task, Haiku, `--trials 1`), warn-only. Enable with `git config core.hooksPath .githooks`.
 - `bench/log.jsonl` — historical experiment notes, kept for reproducibility.
 
-Live reports land in `bench/report.json` and `bench/traces/` — both gitignored.
+**Webapp suite — hidden-oracle / anti-leakage model.** Each task in `bench/suite-webapp.json` ships a HIDDEN grading test under `bench/oracles/webapp/<task-id>/`, whose path mirrors its destination relative to the target root. After the agent finishes, `run.js` copies the oracle subtree into the target, runs `test_cmd` (the new behavior) + `regression_cmd` (the visible PASS_TO_PASS guard), then `git`-resets it away. A task is **resolved** iff both exit 0. The prompt never mentions the oracle — it reads like a real ticket. `--trials N` (default 3) gives pass@1 = mean(resolved) with a Wilson 95% CI per task and per variant; budget-truncated runs are flagged `confounded` and excluded from token-win claims. Default model is Sonnet 4.6. **Headline rule: Trim wins only if resolved-rate does not drop while tokens fall.**
+
+Live reports land in `bench/report.json`, `bench/REPORT.md`, and `bench/traces/` — all gitignored.
 
 ## Development flow
 

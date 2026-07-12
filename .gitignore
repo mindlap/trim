@@ -1,9 +1,11 @@
 # Benchmark artifacts — regenerated per run
 bench/traces/
 bench/report.json
+bench/REPORT.md
 
 # Generated benchmark target repos (users point --target here)
 /tmp/trim-target*
+/tmp/trim-webapp*
 
 # Node
 node_modules/

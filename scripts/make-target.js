@@ -24,8 +24,8 @@ function parseArgs(argv) {
     else if (v === '-h' || v === '--help') { help(); process.exit(0); }
     else { console.error(`unknown arg: ${v}`); process.exit(2); }
   }
-  if (!a.suite || !['small', 'large'].includes(a.suite)) {
-    console.error('Required: --suite small|large');
+  if (!a.suite || !['small', 'large', 'webapp'].includes(a.suite)) {
+    console.error('Required: --suite small|large|webapp');
     help();
     process.exit(2);
   }
@@ -34,17 +34,21 @@ function parseArgs(argv) {
 }
 
 function help() {
-  process.stdout.write(`Usage: node scripts/make-target.js --suite <small|large> --dest <path> [--force]
+  process.stdout.write(`Usage: node scripts/make-target.js --suite <small|large|webapp> --dest <path> [--force]
 
 Copies bench/fixtures/<suite>/ to <dest> and git-initializes the result.
 
-  --suite small|large  Which fixture set to copy.
-                         small matches bench/suite.json      (5 prompts, ~$0.60 sweep)
-                         large matches bench/suite-large.json (15 prompts, ~$3 sweep)
+  --suite small|large|webapp  Which fixture set to copy.
+                         small  matches bench/suite.json        (5 prompts, ~$0.60 sweep)
+                         large  matches bench/suite-large.json   (15 prompts, ~$3 sweep)
+                         webapp matches bench/suite-webapp.json  (6 graded tasks, React+Python)
   --dest <path>        Destination directory. Must not exist unless --force.
   --force              Remove <dest> before copying.
 `);
 }
+
+// Directories never copied into the fixture target — installed deps + caches.
+const SKIP_DIRS = new Set(['node_modules', '.venv', '__pycache__', '.pytest_cache', 'dist']);
 
 async function walkFiles(root) {
   const out = [];
@@ -52,8 +56,10 @@ async function walkFiles(root) {
     const entries = await readdir(dir, { withFileTypes: true });
     for (const e of entries) {
       const abs = join(dir, e.name);
-      if (e.isDirectory()) await go(abs);
-      else if (e.isFile()) out.push(abs);
+      if (e.isDirectory()) {
+        if (SKIP_DIRS.has(e.name)) continue;
+        await go(abs);
+      } else if (e.isFile()) out.push(abs);
     }
   }
   await go(root);
@@ -109,7 +115,8 @@ async function main() {
     'commit', '-q', '-m', `fixture: ${args.suite}`,
   ], { cwd: args.dest });
   process.stdout.write(`Initialized git repo at ${args.dest}\n`);
-  process.stdout.write(`Now run: node bench/run.js --target ${args.dest} --config bench/suite${args.suite === 'large' ? '-large' : ''}.json --variants baseline,trim\n`);
+  const cfgName = args.suite === 'small' ? 'suite' : `suite-${args.suite}`;
+  process.stdout.write(`Now run: node bench/run.js --target ${args.dest} --config bench/${cfgName}.json --variants baseline,trim\n`);
 }
 
 main().catch(err => { console.error(err.message); process.exit(1); });

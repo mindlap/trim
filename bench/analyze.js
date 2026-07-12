@@ -54,20 +54,26 @@ async function main() {
   process.stdout.write(`model:  ${report.model}\n`);
   process.stdout.write(`prompts: ${report.prompts.length}\n\n`);
 
-  // Totals table
-  process.stdout.write('VARIANT     COST       TURNS  TOKENS      DUR(s)  OK\n');
+  const pct = (x) => (x == null ? '  ?  ' : `${(x * 100).toFixed(0)}%`);
+  const ciStr = (t) => (t.resolved_ci ? `[${(t.resolved_ci.lo * 100).toFixed(0)}-${(t.resolved_ci.hi * 100).toFixed(0)}]` : '');
+
+  // Totals table — RESOLVED-RATE leads (quality before tokens).
+  process.stdout.write('VARIANT     RESOLVED      COST       TURNS  TOKENS      CACHE_RD    CACHE_CR    DUR(s)\n');
   for (const [variant, t] of Object.entries(report.totals)) {
+    const rr = `${pct(t.resolved_rate).padStart(4)} ${ciStr(t)}`.padEnd(13);
     process.stdout.write(
-      `${variant.padEnd(11)} $${t.cost_usd.toFixed(4).padStart(8)}  ${String(t.num_turns).padStart(5)}  ${fmtNum(t.total_billable).padStart(10)}  ${(t.duration_ms / 1000).toFixed(1).padStart(6)}  ${t.success}/${t.runs}\n`
+      `${variant.padEnd(11)} ${rr} $${t.cost_usd.toFixed(4).padStart(8)}  ${String(t.num_turns).padStart(5)}  ${fmtNum(t.total_billable).padStart(10)}  ${fmtNum(t.cache_read || 0).padStart(10)}  ${fmtNum(t.cache_creation || 0).padStart(10)}  ${(t.duration_ms / 1000).toFixed(1).padStart(6)}\n`
     );
     if (t.delta_vs_baseline) {
       const d = t.delta_vs_baseline;
       const costSign = d.cost_usd >= 0 ? 'saved' : 'COST+';
+      const dRR = d.resolved_rate ?? 0;
       process.stdout.write(
-        `  vs baseline: ${costSign} $${Math.abs(d.cost_usd).toFixed(4)} (${d.cost_pct >= 0 ? '-' : '+'}${Math.abs(d.cost_pct)}%)  turns ${d.turns >= 0 ? '-' : '+'}${Math.abs(d.turns)} (${d.turns_pct >= 0 ? '-' : '+'}${Math.abs(d.turns_pct)}%)  tokens ${d.tokens >= 0 ? '-' : '+'}${Math.abs(fmtNum(d.tokens))} (${d.tokens_pct >= 0 ? '-' : '+'}${Math.abs(d.tokens_pct)}%)\n`
+        `  vs baseline: resolved ${dRR >= 0 ? '+' : ''}${(dRR * 100).toFixed(0)}%  ${costSign} $${Math.abs(d.cost_usd).toFixed(4)} (${d.cost_pct >= 0 ? '-' : '+'}${Math.abs(d.cost_pct)}%)  turns ${d.turns >= 0 ? '-' : '+'}${Math.abs(d.turns)} (${d.turns_pct >= 0 ? '-' : '+'}${Math.abs(d.turns_pct)}%)  tokens ${d.tokens >= 0 ? '-' : '+'}${fmtNum(Math.abs(d.tokens))} (${d.tokens_pct >= 0 ? '-' : '+'}${Math.abs(d.tokens_pct)}%)\n`
       );
     }
   }
+  process.stdout.write('\nRule: Trim wins only if resolved-rate does not drop while tokens fall.\n');
 
   // Per-prompt breakdown with tool counts.
   process.stdout.write('\n--- per-prompt breakdown ---\n');
@@ -79,9 +85,10 @@ async function main() {
       const toolStr = Object.entries(sum.counts).sort((a, b) => b[1] - a[1])
         .map(([n, c]) => `${n.replace(/^mcp__plugin_[a-z]+_core__/, 'trim:').replace(/^mcp__plugin_[a-z_]+__/, 'woz:')}=${c}`)
         .join(' ');
-      const flag = r.success ? '✓' : (r.error ? '✗' : '…');
+      const flag = r.error ? '✗' : (r.resolved ? '✓' : (r.success ? '·' : '…'));
+      const rrStr = r.pass_at_1 != null ? `resolved=${(r.pass_at_1 * 100).toFixed(0)}%` : '';
       process.stdout.write(
-        `  ${variant.padEnd(9)} ${flag} cost=$${(r.cost_usd || 0).toFixed(4)} turns=${r.num_turns || '?'} toks=${fmtNum(r.total_billable || 0)}  [${toolStr}]\n`
+        `  ${variant.padEnd(9)} ${flag} ${rrStr} cost=$${(r.cost_usd || 0).toFixed(4)} turns=${r.num_turns || '?'} toks=${fmtNum(r.total_billable || 0)} cache_rd=${fmtNum(r.cache_read || 0)} cache_cr=${fmtNum(r.cache_creation || 0)}  [${toolStr}]\n`
       );
     }
     // Per-prompt delta (trim vs baseline).

@@ -151,6 +151,33 @@ Flags (for `bench/run.js`):
 
 To use your own target: edit or add files under `bench/fixtures/<suite>/` (each fixture tree is a normal source directory), add matching prompts to `bench/suite.json`, regenerate with `make-target`, re-run.
 
+### React + Python quality + token benchmark
+
+The suites above measure tokens on refactors that both variants tend to "succeed" at. The **webapp** suite additionally measures *whether the edit is correct*, so a token win can't come from doing less work.
+
+- **Fixture:** a small full-stack app (`bench/fixtures/webapp/` — FastAPI backend + React/TypeScript frontend, cross-imported across multiple files so whole-repo navigation matters). This is what the agent sees and edits.
+- **Tasks:** 6 graded tickets (`bench/suite-webapp.json`) — backend 404 bugfix, DELETE endpoint feature, service rename refactor, plus frontend active-count bugfix, delete-button feature, and a `done` type-change. Each entry is a task object with `id/area/kind/prompt`.
+- **Hidden-oracle grading (anti-leakage):** each task ships a HIDDEN unit test under `bench/oracles/webapp/<task-id>/` whose path mirrors its destination in the target. The harness copies the oracle subtree into the target *after* the agent finishes, runs it plus a visible-test regression guard, then `git`-resets it away. The prompt the model sees never references the oracle — it reads like a real ticket. A task is **resolved** iff the hidden test and the regression guard both exit 0.
+- **pass@1 + confidence intervals:** `--trials N` (default 3) repeats each task×variant N times; the report records `resolved_rate` (pass@1) with a Wilson 95% CI per task and per variant. Budget-truncated runs are flagged `confounded` and excluded from token-win claims (but still count as `resolved=false`).
+- **Default model is `claude-sonnet-4-6`** (overridable with `--model`). The webapp fixture's behavior is calibrated for Sonnet 4.6.
+- **Headline rule:** *Trim wins only if resolved-rate does not drop while tokens fall.* `bench/analyze.js` leads with the resolved-rate column and breaks out `cache_read` vs `cache_creation`; `bench/report-md.js` writes a plain `bench/REPORT.md`.
+
+Single-click run (uses your `claude` subscription via `claude -p`; **no API key needed**):
+
+```
+npm run bench:webapp                       # Sonnet 4.6, --trials 3
+npm run bench:webapp -- --trials 5         # extra args pass through to run.js
+npm run bench:report                       # re-render bench/REPORT.md from the latest report.json
+```
+
+`bench/bench.sh` generates a throwaway target (`/tmp/trim-webapp` by default — disposable, the harness git-resets it), installs the per-app deps once (`backend/.venv` + `frontend/node_modules`), runs the sweep, then prints the analysis and writes `bench/REPORT.md`. Optional `--calibrate` records each variant's no-op input-token floor (MCP schema overhead) into the report.
+
+**Opt-in pre-push smoke.** `.githooks/pre-push` runs one backend + one frontend task (baseline vs trim, Haiku, `--trials 1`) against a temp target as a fast sanity check. It is warn-only — a failure never blocks the push. Enable with:
+
+```
+git config core.hooksPath .githooks
+```
+
 ## Layout
 
 ```
@@ -166,15 +193,22 @@ scripts/
   make-target.js        # generates a benchmark target repo from bench/fixtures/
 servers/trim-server.js  # the MCP server: Search + Edit, ~500 lines, no deps
 bench/
-  run.js                # benchmark harness
-  analyze.js            # per-prompt report generator
+  run.js                # benchmark harness (token + hidden-oracle grading, --trials/pass@1)
+  analyze.js            # per-prompt report generator (resolved-rate + cache breakdown)
+  report-md.js          # writes bench/REPORT.md from report.json
   merge-reports.js      # combines latest per-variant runs into one report
+  bench.sh              # single-click webapp runner (make-target + install + sweep + report)
   suite.json            # 5-prompt suite
   suite-large.json      # 15-prompt stress suite
+  suite-webapp.json     # 6 graded full-stack tasks (hidden-oracle, quality+token)
+  suite-webapp-smoke.json # 2-task subset used by the pre-push smoke
   fixtures/
     small/              # source tree that satisfies suite.json prompts
     large/              # source tree that satisfies suite-large.json prompts
+    webapp/             # FastAPI + React app the webapp suite edits
+  oracles/webapp/       # hidden grading tests, copied into the target then reset away
   log.jsonl             # historical experiment notes
+.githooks/pre-push      # opt-in fast smoke (1 backend + 1 frontend task, warn-only)
 CLAUDE.md               # contributor orientation (architecture notes)
 CONTRIBUTING.md         # contributor guide for outside contributors
 ```

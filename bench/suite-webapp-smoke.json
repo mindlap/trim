@@ -1,0 +1,25 @@
+{
+  "model": "claude-sonnet-4-6",
+  "perRunBudgetUsd": 4,
+  "suite": "webapp-smoke",
+  "prompts": [
+    {
+      "id": "be-missing-item-404",
+      "area": "backend",
+      "kind": "bugfix",
+      "prompt": "GET /items/{item_id} currently returns HTTP 200 with a null body when the item id does not exist. It should instead return 404 Not Found with a JSON error body of the form {\"detail\": \"...\"}. Fix the items endpoint so unknown item ids return a proper 404. Existing item lookups must keep returning 200 with the item. Keep the visible tests in backend/tests/ passing.",
+      "oracle_dir": "bench/oracles/webapp/be-missing-item-404",
+      "test_cmd": "cd backend && .venv/bin/python -m pytest tests/test_item_404_oracle.py -q",
+      "regression_cmd": "cd backend && .venv/bin/python -m pytest tests/test_items.py tests/test_users.py -q"
+    },
+    {
+      "id": "fe-itemlist-count",
+      "area": "frontend",
+      "kind": "bugfix",
+      "prompt": "The Items page shows a summary line above the list that is supposed to tell the user how many of their items are still active (status === \"active\"). Right now it always reports the total number of items instead of just the active ones \u2014 e.g. with 2 active and 2 archived items it says \"4 active items\" when it should say \"2 active items\". Fix the summary in src/components/ItemList.tsx so the count reflects only items whose status is \"active\". Keep the existing visible tests (src/components/*.test.tsx) passing.",
+      "oracle_dir": "bench/oracles/webapp/fe-itemlist-count",
+      "test_cmd": "cd frontend && npx vitest run src/components/ItemList.count.oracle.test.tsx",
+      "regression_cmd": "cd frontend && npx vitest run src/components/ItemRow.test.tsx src/components/ItemList.test.tsx && npx tsc --noEmit"
+    }
+  ]
+}

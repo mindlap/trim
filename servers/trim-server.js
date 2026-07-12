@@ -71,7 +71,10 @@ const DEFAULT_IGNORES = new Set([
   '.bloop', 'tmp', 'logs',
 ]);
 
-const DEFAULT_SEARCH_CHAR_BUDGET = 120000;
+// Kept comfortably below Claude Code's own MCP tool-output-to-file offload
+// threshold (~120,000 chars trips it) so Search's own budget message is what
+// the model sees, instead of an extra forced file-paging round trip.
+const DEFAULT_SEARCH_CHAR_BUDGET = 80000;
 const LOCKFILES = new Set([
   'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml',
   'bun.lockb', 'poetry.lock', 'Pipfile.lock', 'Gemfile.lock', 'Cargo.lock',
@@ -292,8 +295,12 @@ function coerceSearchAliases(o) {
     if (g != null) a.file_glob_patterns = Array.isArray(g) ? g : [g];
   }
   if (a.content_regex == null) {
-    const r = a.pattern ?? a.regex ?? a.content_pattern;
+    const r = a.pattern ?? a.regex ?? a.content_pattern ?? a.query;
     if (r != null) a.content_regex = r;
+  }
+  if (a.output_mode == null) {
+    const m = a.mode ?? a.display ?? a.type_output;
+    if (m != null) a.output_mode = m;
   }
   if (typeof a.flags === 'string') {
     if (a.flags.includes('i')) a.ignore_case = true;
@@ -308,9 +315,47 @@ function normalizeSearchArgs(args) {
   if (a.file_glob_patterns == null && a.queries != null) {
     let q = a.queries;
     if (typeof q === 'string') { try { q = JSON.parse(q); } catch (_) {} }
-    if (Array.isArray(q) && q.length === 1 && q[0] && typeof q[0] === 'object') {
+    if (Array.isArray(q) && q.length >= 1 && q.every(item => item && typeof item === 'object')) {
       const { queries, ...rest } = a;
-      a = { ...q[0], ...rest };
+      const items = q.map(coerceSearchAliases);
+      if (items.length === 1) {
+        a = { ...items[0], ...rest };
+      } else {
+        // Multiple query objects: merge file_glob_patterns across all of them
+        // into a single flat query (deduped). This is the more common mistaken
+        // shape than the single-item case — models batch several glob-only
+        // queries the way they would with Grep/Glob. Only auto-merge when the
+        // items agree on every other field (or leave it unset): silently
+        // keeping just the first item's content_regex/output_mode would drop
+        // a later item's filter without any signal, turning a batch of
+        // distinct per-glob searches into an incomplete, misleading result.
+        const merged = {};
+        const globs = items.flatMap(it => {
+          const g = it.file_glob_patterns;
+          if (g == null) return [];
+          return Array.isArray(g) ? g : [g];
+        });
+        if (globs.length) merged.file_glob_patterns = [...new Set(globs)];
+        const globAliasKeys = new Set(['file_glob_patterns', 'globs', 'glob', 'paths', 'file_globs']);
+        let conflictKey = null;
+        for (const it of items) {
+          for (const [k, v] of Object.entries(it)) {
+            if (globAliasKeys.has(k) || v == null) continue;
+            if (merged[k] == null) merged[k] = v;
+            else if (merged[k] !== v) { conflictKey = k; break; }
+          }
+          if (conflictKey) break;
+        }
+        if (conflictKey) {
+          throw new Error(
+            `Search received multiple query objects with different values for "${conflictKey}" ` +
+            '(e.g. a distinct content_regex or output_mode per glob). Merging them would silently ' +
+            'drop one query\'s filter and return incomplete results — issue a separate Search call ' +
+            'per distinct query instead.'
+          );
+        }
+        a = { ...merged, ...rest };
+      }
     }
   }
   a = coerceSearchAliases(a);
