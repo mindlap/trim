@@ -54,6 +54,20 @@ test('Search merges a multi-item queries array into one flat query', async () =>
   assert.match(r.text, /lib\.ts/);
 });
 
+test('Search refuses to silently merge queries with conflicting content_regex', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-norm-'));
+  await writeFile(join(dir, 'a.py'), 'foo_marker = 1\n');
+  await writeFile(join(dir, 'b.js'), 'bar_marker = 1\n');
+  const r = await callToolRaw(dir, 'Search', {
+    queries: [
+      { glob: '*.py', pattern: 'foo_marker' },
+      { glob: '*.js', pattern: 'bar_marker' },
+    ],
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /different values for "pattern"/);
+});
+
 test('Search accepts a top-level query alias for content_regex', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'trim-norm-'));
   await writeFile(join(dir, 'e.ts'), 'export const glow = true;\n');

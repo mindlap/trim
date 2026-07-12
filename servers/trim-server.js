@@ -322,10 +322,13 @@ function normalizeSearchArgs(args) {
         a = { ...items[0], ...rest };
       } else {
         // Multiple query objects: merge file_glob_patterns across all of them
-        // into a single flat query (deduped); take the first defined value for
-        // scalar fields like content_regex/output_mode. This is the more common
-        // mistaken shape than the single-item case — models batch several
-        // glob-only queries the way they would with Grep/Glob.
+        // into a single flat query (deduped). This is the more common mistaken
+        // shape than the single-item case — models batch several glob-only
+        // queries the way they would with Grep/Glob. Only auto-merge when the
+        // items agree on every other field (or leave it unset): silently
+        // keeping just the first item's content_regex/output_mode would drop
+        // a later item's filter without any signal, turning a batch of
+        // distinct per-glob searches into an incomplete, misleading result.
         const merged = {};
         const globs = items.flatMap(it => {
           const g = it.file_glob_patterns;
@@ -333,11 +336,23 @@ function normalizeSearchArgs(args) {
           return Array.isArray(g) ? g : [g];
         });
         if (globs.length) merged.file_glob_patterns = [...new Set(globs)];
+        const globAliasKeys = new Set(['file_glob_patterns', 'globs', 'glob', 'paths', 'file_globs']);
+        let conflictKey = null;
         for (const it of items) {
           for (const [k, v] of Object.entries(it)) {
-            if (k === 'file_glob_patterns') continue;
-            if (merged[k] == null && v != null) merged[k] = v;
+            if (globAliasKeys.has(k) || v == null) continue;
+            if (merged[k] == null) merged[k] = v;
+            else if (merged[k] !== v) { conflictKey = k; break; }
           }
+          if (conflictKey) break;
+        }
+        if (conflictKey) {
+          throw new Error(
+            `Search received multiple query objects with different values for "${conflictKey}" ` +
+            '(e.g. a distinct content_regex or output_mode per glob). Merging them would silently ' +
+            'drop one query\'s filter and return incomplete results — issue a separate Search call ' +
+            'per distinct query instead.'
+          );
         }
         a = { ...merged, ...rest };
       }
