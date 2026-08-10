@@ -18,6 +18,12 @@ Thanks for considering a contribution. This guide covers the essentials for fili
 3. Edit `servers/trim-server.js` or `agents/*.md`, then restart Claude Code so the manifest re-registers.
 4. Verify a trivial query routes to `mcp__plugin_trim_core__Search` rather than built-in `Grep`+`Read`.
 
+Enable the local pre-push hook after cloning:
+
+```
+git config core.hooksPath .githooks
+```
+
 See `CLAUDE.md` for an architectural overview of every file in the repo.
 
 ## Running tests and benches
