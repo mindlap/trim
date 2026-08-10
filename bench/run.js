@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
-function parseArgs(argv) {
-  const a = { target: null, config: null, model: 'claude-sonnet-4-6', perRunBudgetUsd: 2, variants: 'baseline,trim', budgetUsd: 10, verbose: false, trials: 3, calibrate: false };
+export function parseArgs(argv) {
+  const a = { target: null, config: null, model: 'claude-sonnet-4-6', perRunBudgetUsd: 2, variants: 'baseline,trim', budgetUsd: 10, verbose: false, trials: 3, calibrate: false, tasks: null };
   for (let i = 2; i < argv.length; i++) {
     const v = argv[i];
     if (v === '--target') a.target = resolve(argv[++i]);
@@ -29,6 +29,7 @@ function parseArgs(argv) {
     else if (v === '--budget') a.budgetUsd = parseFloat(argv[++i]);
     else if (v === '--trials') a.trials = parseInt(argv[++i], 10);
     else if (v === '--calibrate') a.calibrate = true;
+    else if (v === '--task') a.tasks = parseTaskIds(argv[++i]);
     else if (v === '--verbose' || v === '-v') a.verbose = true;
     else if (v === '--help' || v === '-h') { printHelp(); process.exit(0); }
     else { console.error(`Unknown arg: ${v}`); process.exit(2); }
@@ -39,8 +40,38 @@ function parseArgs(argv) {
   return a;
 }
 
+export function parseTaskIds(value) {
+  const ids = String(value || '').split(',').map(s => s.trim()).filter(Boolean);
+  return ids.length ? new Set(ids) : null;
+}
+
+export function promptId(e, i) {
+  return typeof e === 'string' ? `p${i}` : (e.id || `p${i}`);
+}
+
+export function filterSuitePrompts(prompts, tasks) {
+  if (!tasks) return prompts;
+
+  const selected = [];
+  const found = new Set();
+  for (let i = 0; i < prompts.length; i++) {
+    const id = promptId(prompts[i], i);
+    if (tasks.has(id)) {
+      selected.push(prompts[i]);
+      found.add(id);
+    }
+  }
+
+  const missing = [...tasks].filter(id => !found.has(id));
+  if (missing.length) {
+    const valid = prompts.map((prompt, i) => promptId(prompt, i));
+    throw new Error(`Unknown task id${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}. Valid task ids: ${valid.join(', ')}`);
+  }
+  return selected;
+}
+
 function printHelp() {
-  process.stdout.write(`Usage: node bench/run.js --target <repo> --config <suite.json> [options]\n\nOptions:\n  --model <id>            Model ID (default: claude-sonnet-4-6)\n  --per-run-budget <usd>  Per-run --max-budget-usd cap (default: 2)\n  --variants a,b          Which variants to run (default: baseline,trim)\n  --budget <usd>          Abort if cumulative cost exceeds this (default: 10)\n  --trials N              Repeat each task x variant N times for pass@1 (default: 3)\n  --calibrate             Run a no-op prompt per variant first to record token floor\n  --verbose               Stream claude output live\n`);
+  process.stdout.write(`Usage: node bench/run.js --target <repo> --config <suite.json> [options]\n\nOptions:\n  --model <id>            Model ID (default: claude-sonnet-4-6)\n  --per-run-budget <usd>  Per-run --max-budget-usd cap (default: 2)\n  --variants a,b          Which variants to run (default: baseline,trim)\n  --budget <usd>          Abort if cumulative cost exceeds this (default: 10)\n  --trials N              Repeat each task x variant N times for pass@1 (default: 3)\n  --calibrate             Run a no-op prompt per variant first to record token floor\n  --task <id[,id...]>     Run only matching task ids, preserving suite order\n  --verbose               Stream claude output live\n`);
 }
 
 // ── Statistics helpers (pure JS) ──────────────────────────────────────────────
@@ -280,6 +311,12 @@ async function main() {
   if (!Array.isArray(suite.prompts) || suite.prompts.length === 0) {
     console.error('config.prompts must be a non-empty array'); process.exit(2);
   }
+  try {
+    suite.prompts = filterSuitePrompts(suite.prompts, cfg.tasks);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
   cfg.model = cfg.model || suite.model || null;
   cfg.perRunBudgetUsd = suite.perRunBudgetUsd || cfg.perRunBudgetUsd;
 
@@ -298,7 +335,6 @@ async function main() {
 
   // suite.prompts entries may be bare strings (back-compat) or task objects.
   const promptText = (e) => (typeof e === 'string' ? e : e.prompt);
-  const promptId = (e, i) => (typeof e === 'string' ? `p${i}` : (e.id || `p${i}`));
 
   outer:
   for (let i = 0; i < suite.prompts.length; i++) {
@@ -419,4 +455,6 @@ async function main() {
   process.stderr.write(`\nTraces: ${traceDir}\nReport: ${reportPath}\n`);
 }
 
-main().catch(err => { console.error(err); process.exit(1); });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(err => { console.error(err); process.exit(1); });
+}
