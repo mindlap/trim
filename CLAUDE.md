@@ -29,6 +29,8 @@ Local, zero-telemetry fat-tool plugin for Claude Code. See `README.md` for insta
 
 **Webapp suite — hidden-oracle / anti-leakage model.** Each task in `bench/suite-webapp.json` ships a HIDDEN grading test under `bench/oracles/webapp/<task-id>/`, whose path mirrors its destination relative to the target root. After the agent finishes, `run.js` copies the oracle subtree into the target, runs `test_cmd` (the new behavior) + `regression_cmd` (the visible PASS_TO_PASS guard), then `git`-resets it away. A task is **resolved** iff both exit 0. The prompt never mentions the oracle — it reads like a real ticket. `--trials N` (default 3) gives pass@1 = mean(resolved) with a Wilson 95% CI per task and per variant; budget-truncated runs are flagged `confounded` and excluded from token-win claims. Default model is Sonnet 4.6. **Headline rule: Trim wins only if resolved-rate does not drop while tokens fall.**
 
+**Large suite — partial hidden-oracle coverage.** `bench/suite-large.json` uses the same task-object oracle fields for six graded tasks: `rename-getProfile`, `change-cache-ttl`, `tighten-phone-regex`, `fix-parseToken`, `add-healthz-route`, and `implement-lru-eviction`. Their hidden tests live under `bench/oracles/large/<task-id>/` and are copied into the large fixture target before `test_cmd` and the visible regression command run. The remaining large-suite tasks intentionally have no `oracle_dir` yet and continue to grade unresolved.
+
 Live reports land in `bench/report.json`, `bench/REPORT.md`, and `bench/traces/` — all gitignored.
 
 ## Development flow
