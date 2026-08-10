@@ -36,19 +36,28 @@
       "id": "rename-getProfile",
       "area": "cache",
       "kind": "refactor",
-      "prompt": "Rename the function `getProfile` to `fetchProfile` everywhere in the repo (definition and all call sites). Keep behavior identical."
+      "prompt": "Rename the function `getProfile` to `fetchProfile` everywhere in the repo (definition and all call sites). Keep behavior identical.",
+      "oracle_dir": "bench/oracles/large/rename-getProfile",
+      "test_cmd": "node --test tests/rename-getProfile.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     },
     {
       "id": "change-cache-ttl",
       "area": "config",
       "kind": "change",
-      "prompt": "Change `DEFAULT_CACHE_TTL_MS` in src/config.js from 60000 to 300000. No other changes."
+      "prompt": "Change `DEFAULT_CACHE_TTL_MS` in src/config.js from 60000 to 300000. No other changes.",
+      "oracle_dir": "bench/oracles/large/change-cache-ttl",
+      "test_cmd": "node --test tests/change-cache-ttl.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     },
     {
       "id": "tighten-phone-regex",
       "area": "util",
       "kind": "bugfix",
-      "prompt": "Tighten `PHONE_REGEX` in `src/util/validators.js` so it requires at least 7 digits (not just 7 characters from the allowed set). Add a test case in tests/util.test.js for an all-parens input that should now fail."
+      "prompt": "Tighten `PHONE_REGEX` in `src/util/validators.js` so it requires at least 7 digits (not just 7 characters from the allowed set). Add a test case in tests/util.test.js for an all-parens input that should now fail.",
+      "oracle_dir": "bench/oracles/large/tighten-phone-regex",
+      "test_cmd": "node --test tests/tighten-phone-regex.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     },
     {
       "id": "replace-direct-errors",
@@ -72,7 +81,10 @@
       "id": "fix-parseToken",
       "area": "auth",
       "kind": "bugfix",
-      "prompt": "There's a bug in `src/auth/tokens.js`: `parseToken('')` returns a truthy object instead of null. Find and fix it, and add a test in tests/auth.test.js that would have caught this."
+      "prompt": "There's a bug in `src/auth/tokens.js`: `parseToken('')` returns a truthy object instead of null. Find and fix it, and add a test in tests/auth.test.js that would have caught this.",
+      "oracle_dir": "bench/oracles/large/fix-parseToken",
+      "test_cmd": "node --test tests/fix-parseToken.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     },
     {
       "id": "dedupe-profile-fetches",
@@ -84,13 +96,19 @@
       "id": "add-healthz-route",
       "area": "api",
       "kind": "feature",
-      "prompt": "Add a `/healthz` route that returns `{ok: true}` via a new handler in `src/api/handlers.js` called `healthz`. Wire it into `routes.js` for GET."
+      "prompt": "Add a `/healthz` route that returns `{ok: true}` via a new handler in `src/api/handlers.js` called `healthz`. Wire it into `routes.js` for GET.",
+      "oracle_dir": "bench/oracles/large/add-healthz-route",
+      "test_cmd": "node --test tests/add-healthz-route.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     },
     {
       "id": "implement-lru-eviction",
       "area": "cache",
       "kind": "feature",
-      "prompt": "Implement the LRUCache in `src/cache/lru.js` with `get(key)`, `set(key, value)`, and `max`-bounded eviction using access-order. Add one test in tests/cache.test.js that exercises the eviction."
+      "prompt": "Implement the LRUCache in `src/cache/lru.js` with `get(key)`, `set(key, value)`, and `max`-bounded eviction using access-order. Add one test in tests/cache.test.js that exercises the eviction.",
+      "oracle_dir": "bench/oracles/large/implement-lru-eviction",
+      "test_cmd": "node --test tests/implement-lru-eviction.oracle.test.js",
+      "regression_cmd": "node --test tests/cache.test.js tests/auth.test.js tests/util.test.js"
     }
   ]
 }
