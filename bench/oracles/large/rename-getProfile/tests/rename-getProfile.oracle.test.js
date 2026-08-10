@@ -1,10 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 import * as repository from '../src/cache/repository.js';
 
 test('profile lookup is renamed to fetchProfile only', () => {
   assert.strictEqual(typeof repository.fetchProfile, 'function');
   assert.strictEqual('getProfile' in repository, false);
+});
+
+test('source no longer defines or references getProfile', () => {
+  const source = readFileSync(new URL('../src/cache/repository.js', import.meta.url), 'utf8');
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /\bgetProfile\b/);
+  assert.match(code, /\bfetchProfile\b/);
 });
 
 test('fetchProfile preserves profile fetch behavior', async () => {
