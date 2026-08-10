@@ -103,6 +103,41 @@ test('Search response budget stops oversized output with refinement hint', async
   assert.match(out, /Search output budget reached/);
 });
 
+test('Search summary with content_regex returns one compact line per matched file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'a.js'), 'foo\nfoo\n');
+  await writeFile(join(dir, 'b.js'), 'foo\n');
+  await writeFile(join(dir, 'c.js'), 'bar\n');
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['**/*.js'],
+    content_regex: 'foo',
+    summary: true,
+  });
+
+  assert.match(out, /^Results as of .+ Pass this value as if_modified_since/m);
+  assert.match(out, /^a\.js 2 matches 8B \d{4}-\d{2}-\d{2}T.*Z$/m);
+  assert.match(out, /^b\.js 1 matches 4B \d{4}-\d{2}-\d{2}T.*Z$/m);
+  assert.doesNotMatch(out, /^c\.js/m);
+  assert.doesNotMatch(out, /1:foo/);
+});
+
+test('Search summary without content_regex returns one compact line per found file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'a.js'), 'alpha\n');
+  await writeFile(join(dir, 'b.js'), 'bravo\n');
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['**/*.js'],
+    summary: true,
+  });
+
+  assert.match(out, /^a\.js 6B \d{4}-\d{2}-\d{2}T.*Z$/m);
+  assert.match(out, /^b\.js 6B \d{4}-\d{2}-\d{2}T.*Z$/m);
+  assert.doesNotMatch(out, /alpha/);
+  assert.doesNotMatch(out, /bravo/);
+});
+
 test('Edit failed old_string on missing file does not create an empty file', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
   const target = join(dir, 'missing.js');
