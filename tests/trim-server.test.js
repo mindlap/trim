@@ -113,6 +113,75 @@ test('Edit failed old_string on missing file does not create an empty file', asy
   assert.equal(existsSync(target), false);
 });
 
+test('Edit applies independent replacements in the same file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  const target = join(dir, 'same-file.js');
+  await writeFile(target, 'const alpha = 1;\nconst beta = 2;\n');
+
+  const out = await callTool(dir, 'Edit', {
+    edits: [
+      { file_path: 'same-file.js', old_string: 'alpha', new_string: 'gamma' },
+      { file_path: 'same-file.js', old_string: 'beta', new_string: 'delta' },
+    ],
+  });
+
+  assert.match(out, /same-file\.js \(1 edit applied\)/);
+  assert.equal(await readFile(target, 'utf8'), 'const gamma = 1;\nconst delta = 2;\n');
+});
+
+test('Edit applies same-file edits in array order', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  const target = join(dir, 'ordered.js');
+  await writeFile(target, 'foo bar\n');
+
+  const out = await callTool(dir, 'Edit', {
+    edits: [
+      { file_path: 'ordered.js', old_string: 'foo', new_string: 'baz' },
+      { file_path: 'ordered.js', old_string: 'baz', new_string: 'qux' },
+    ],
+  });
+
+  assert.match(out, /ordered\.js \(1 edit applied\)/);
+  assert.equal(await readFile(target, 'utf8'), 'qux bar\n');
+});
+
+test('Edit applies changes across files in one call', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  const first = join(dir, 'first.js');
+  const second = join(dir, 'second.js');
+  await writeFile(first, 'export const color = "red";\n');
+  await writeFile(second, 'export const size = "small";\n');
+
+  const out = await callTool(dir, 'Edit', {
+    edits: [
+      { file_path: 'first.js', old_string: '"red"', new_string: '"blue"' },
+      { file_path: 'second.js', old_string: '"small"', new_string: '"large"' },
+    ],
+  });
+
+  assert.match(out, /first\.js \(1 edit applied\)/);
+  assert.match(out, /second\.js \(1 edit applied\)/);
+  assert.equal(await readFile(first, 'utf8'), 'export const color = "blue";\n');
+  assert.equal(await readFile(second, 'utf8'), 'export const size = "large";\n');
+});
+
+test('Edit applies valid multi-edit entries when another entry fails', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  const target = join(dir, 'partial.js');
+  await writeFile(target, 'const keep = true;\nconst update = false;\n');
+
+  const out = await callTool(dir, 'Edit', {
+    edits: [
+      { file_path: 'partial.js', old_string: 'missing value', new_string: 'corrupted' },
+      { file_path: 'partial.js', old_string: 'const update = false;', new_string: 'const update = true;' },
+    ],
+  });
+
+  assert.match(out, /partial\.js: old_string not found/);
+  assert.match(out, /partial\.js \(1 edit applied\)/);
+  assert.equal(await readFile(target, 'utf8'), 'const keep = true;\nconst update = true;\n');
+});
+
 test('Edit supports line-range replacement without old_string', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
   const target = join(dir, 'file.js');
