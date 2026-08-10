@@ -462,6 +462,28 @@ async function searchTool(args, cwd) {
     return out.join('\n');
   }
 
+  if (summary) {
+    let emitted = 0;
+    for (const e of entries) {
+      const mtimeIso = new Date(e.mtimeMs).toISOString();
+      if (!regex) {
+        if (!budget.push(`${e.rel} ${formatSize(e.size)} ${mtimeIso}`)) break;
+        continue;
+      }
+      try {
+        const txt = await readFile(e.abs, 'utf8');
+        if (looksBinary(txt) || (!e.explicit && looksMinified(txt))) continue;
+        const matches = txt.match(regex);
+        if (!matches) continue;
+        if (!budget.push(`${e.rel} ${matches.length} matches ${formatSize(e.size)} ${mtimeIso}`)) break;
+      } catch {
+        if (!budget.push(`${e.rel} (read error)`)) break;
+      }
+      if (file_limit && ++emitted >= file_limit) break;
+    }
+    return out.join('\n');
+  }
+
   // file_paths_with_content / outline
   const perFileLimit = lines_per_file === 0 ? Infinity : (lines_per_file ?? 500);
   let unchanged = 0;
@@ -757,7 +779,7 @@ const SEARCH_SCHEMA = {
     max_line_length: { type: 'integer', minimum: 0, description: 'Max chars per line; 0 = unlimited.' },
     multiline: { type: 'boolean' },
     ignore_case: { type: 'boolean' },
-    summary: { type: 'boolean', description: 'Reserved; currently ignored.' },
+    summary: { type: 'boolean', description: 'Emit compact one-line-per-file output with size and mtime; content searches include match counts.' },
     type: { type: 'string', description: 'File extension filter, e.g. "ts", "py".' },
     path: { type: 'string', description: 'Search directory. Defaults to cwd.' },
     if_modified_since: { type: 'string', description: 'ISO timestamp; unchanged files are summarized.' },
