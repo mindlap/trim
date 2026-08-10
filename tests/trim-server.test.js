@@ -44,6 +44,99 @@ test('Search expands exact directory paths', async () => {
   assert.match(out, /agents\/b\.md/);
 });
 
+test('Search path scopes results to the requested subdirectory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await mkdir(join(dir, 'nested'));
+  await writeFile(join(dir, 'outside.md'), 'target outside\n');
+  await writeFile(join(dir, 'nested', 'inside.md'), 'target inside\n');
+
+  const out = await callTool(dir, 'Search', {
+    path: 'nested',
+    file_glob_patterns: ['**/*.md'],
+    output_mode: 'file_paths_only',
+  });
+  assert.match(out, /inside\.md/);
+  assert.doesNotMatch(out, /outside\.md/);
+});
+
+test('Search type filters by extension without a leading dot', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'app.ts'), 'const target = true;\n');
+  await writeFile(join(dir, 'app.js'), 'const target = true;\n');
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['**/*.{ts,js}'],
+    type: 'ts',
+    output_mode: 'file_paths_only',
+  });
+  assert.match(out, /app\.ts/);
+  assert.doesNotMatch(out, /app\.js/);
+});
+
+test('Search type filters by extension with a leading dot', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'app.ts'), 'const target = true;\n');
+  await writeFile(join(dir, 'app.js'), 'const target = true;\n');
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['**/*.{ts,js}'],
+    type: '.ts',
+    output_mode: 'file_paths_only',
+  });
+  assert.match(out, /app\.ts/);
+  assert.doesNotMatch(out, /app\.js/);
+});
+
+test('Search lines_before includes preceding context lines', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'context.txt'), [
+    'line 1',
+    'line 2',
+    'line 3 before',
+    'line 4 before',
+    'line 5 target',
+    'line 6 after',
+    'line 7 after',
+    'line 8',
+  ].join('\n'));
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['context.txt'],
+    content_regex: 'line 5 target',
+    lines_before: 2,
+  });
+  assert.match(out, /3:line 3 before/);
+  assert.match(out, /4:line 4 before/);
+  assert.match(out, /5:line 5 target/);
+  assert.doesNotMatch(out, /2:line 2/);
+  assert.doesNotMatch(out, /6:line 6 after/);
+});
+
+test('Search lines_after includes following context lines', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
+  await writeFile(join(dir, 'context.txt'), [
+    'line 1',
+    'line 2',
+    'line 3 before',
+    'line 4 before',
+    'line 5 target',
+    'line 6 after',
+    'line 7 after',
+    'line 8',
+  ].join('\n'));
+
+  const out = await callTool(dir, 'Search', {
+    file_glob_patterns: ['context.txt'],
+    content_regex: 'line 5 target',
+    lines_after: 2,
+  });
+  assert.doesNotMatch(out, /4:line 4 before/);
+  assert.match(out, /5:line 5 target/);
+  assert.match(out, /6:line 6 after/);
+  assert.match(out, /7:line 7 after/);
+  assert.doesNotMatch(out, /8:line 8/);
+});
+
 test('Search outline returns structural lines for broad reads', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'trim-test-'));
   await mkdir(join(dir, 'src'));
